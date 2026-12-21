@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from script_util import script
 from textnorm import clean_display, fa_key, tr_key
 from fa_sort import fa_sort_key
-from fiil import kok_tablosu, fiil_coz, cekim, KISI, LISTE, HAFIF_BOLUM
+from fiil import kok_tablosu, fiil_coz, cekim, baslik_koku, olumsuz_coz, KISI, LISTE, HAFIF_BOLUM, HAREKE, MASTAR_RE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TURLER = ['Kelime', 'Kalıp ifade', 'Deyim / ifade', 'Deyim / atasözü', 'Edat / bağlaç', 'İkileme', 'Argo',
@@ -144,19 +144,29 @@ def fa_tokens(s):
 
 def annotate_verbs(groups):
     """Her maddeye fiil bilgisi ekler (g['v']); arama için kök listesini ve çelişkileri döndürür."""
-    pair_re = re.compile(r'^\s*(\S+[دت]ن)\s*/\s*(\S+)\s*$')
+    temel = kok_tablosu()
     heads, own = {}, {}
     for i, g in enumerate(groups):
-        m = pair_re.match(g['f'])
-        if m:
-            inf, p = m.group(1).replace('\u200c', ''), m.group(2)
-            heads.setdefault(inf, p)
-            own[i] = (p, p + 'ی' if p.endswith(('ا', 'آ')) else p)
+        bk = baslik_koku(g['f'], temel)
+        if bk:
+            inf, r = bk
+            own[i] = r
+            o = olumsuz_coz(inf, temel, r)
+            if not r[2]:
+                heads.setdefault(o[0] if o else inf, r[0])
+    # sözlükte geçen mastarlar: olumsuz mastarın (نرسیدن) olumlu hâli (رسیدن) burada varsa olumsuz sayılır
+    bilinen = set()
+    for g in groups:
+        kel = HAFIF_BOLUM.sub('', g['f']).split()
+        if kel:
+            w = HAREKE.sub('', kel[-1]).replace('\u200c', '')
+            if MASTAR_RE.search(w):
+                bilinen.add(w)
     tablo = kok_tablosu(heads)
     vk = {}
     for i, g in enumerate(groups):
-        f = fiil_coz(g['f'], tablo, own.get(i))
-        g['v'] = [f['nom'], f['inf'], f['p'], f['pg'], f['on']] if f else None
+        f = fiil_coz(g['f'], tablo, own.get(i), bilinen)
+        g['v'] = ([f['nom'], f['inf'], f['p'], f['pg'], f['on']] + ([f['neg']] if f['neg'] else [])) if f else None
         if f and (i not in own or f['inf'] not in tablo):
             vk.setdefault(f['inf'], [f['inf'], f['on'], f['p'], f['pg']])
     for inf, (p, pg, _) in tablo.items():
@@ -200,10 +210,14 @@ def form_link(url, word):
 def conj_html(v):
     if not v:
         return ''
-    f = {'nom': v[0], 'inf': v[1], 'p': v[2], 'pg': v[3], 'on': v[4]}
+    f = {'nom': v[0], 'inf': v[1], 'p': v[2], 'pg': v[3], 'on': v[4], 'neg': v[5] if len(v) > 5 else ''}
     rows, emir = cekim(f)
-    lead = (f'<b lang="fa">{esc(f["nom"])}</b> + <b lang="fa">{esc(f["inf"])}</b> birleşik fiili' if f['nom']
-            else f'<b lang="fa">{esc(f["inf"])}</b> fiili')
+    if f['neg']:
+        lead = ((f'<b lang="fa">{esc(f["nom"])}</b> + <b lang="fa">{esc(f["neg"])}</b> olumsuz birleşik fiili' if f['nom']
+                 else f'<b lang="fa">{esc(f["neg"])}</b> olumsuz fiili') + f' (<b lang="fa">{esc(f["inf"])}</b> fiilinden)')
+    else:
+        lead = (f'<b lang="fa">{esc(f["nom"])}</b> + <b lang="fa">{esc(f["inf"])}</b> birleşik fiili' if f['nom']
+                else f'<b lang="fa">{esc(f["inf"])}</b> fiili')
     stems = (f'<p class="stems">{lead} · geçmiş zaman kökü <b lang="fa">{esc(f["inf"][:-1])}</b>'
              f' · şimdiki zaman kökü <b lang="fa">{esc(f["on"] + f["p"])}</b></p>')
     boxes = ''.join(

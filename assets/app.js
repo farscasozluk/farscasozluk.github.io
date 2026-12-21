@@ -156,12 +156,44 @@
     if (k.charAt(0) === 'ا') return 'بی' + k.slice(1);
     return 'ب' + k;
   }
+  function na(k) {
+    if (k.charAt(0) === 'آ') return 'نیا' + k.slice(1);
+    if (k.slice(0, 2) === 'ای') return 'ن' + k;
+    if (k.charAt(0) === 'ا') return 'نی' + k.slice(1);
+    return 'ن' + k;
+  }
+  var NIST = ['نیستم', 'نیستی', 'نیست', 'نیستیم', 'نیستید', 'نیستند'];
+  function cekimOlumsuz(w, on, p, pg, kt, sade) {
+    var map = function (arr, fn) { return arr.map(fn); };
+    if (sade === 'بودن' && !on) return [[
+      ['Geniş / şimdiki zaman', map(NIST, w)],
+      ['Geçmiş zaman', map(EKG, function (e) { return w('نبود' + e); })],
+      ['Duyulan geçmiş (-miş)', map(NAKLI, function (e) { return w('نبوده' + e); })],
+      ['Dilek kipi', map(BASH, function (x) { return w('ن' + x); })],
+      ['Gelecek zaman', map(KHAH, function (k) { return w('ن' + k + ' بود'); })]], [w('نباش'), w('نباشید')]];
+    if (sade === 'داشتن' && !on) return [[
+      ['Geniş / şimdiki zaman', map(EK, function (e) { return w('ندار' + e); })],
+      ['Geçmiş zaman', map(EKG, function (e) { return w('نداشت' + e); })],
+      ['Duyulan geçmiş (-miş)', map(NAKLI, function (e) { return w('نداشته' + e); })],
+      ['Dilek kipi', map(BASH, function (x) { return w('نداشته ' + x); })],
+      ['Gelecek zaman', map(KHAH, function (k) { return w('ن' + k + ' داشت'); })]], [w('نداشته باش'), w('نداشته باشید')]];
+    var nmi = on + 'نمی\u200c';
+    return [[
+      ['Geniş / şimdiki zaman', map(EK, function (e) { return w(nmi + pg + e); })],
+      ['Geçmiş zaman', map(EKG, function (e) { return w(on + na(kt) + e); })],
+      ['Sürekli geçmiş', map(EKG, function (e) { return w(nmi + kt + e); })],
+      ['Duyulan geçmiş (-miş)', map(NAKLI, function (e) { return w(on + na(kt) + 'ه' + e); })],
+      ['Dilek kipi', map(EK, function (e) { return w(on + na(pg) + e); })],
+      ['Gelecek zaman', map(KHAH, function (k) { return w((on ? on + ' ' : '') + 'ن' + k + ' ' + kt); })]],
+      [w(on + na(p)), w(on + na(pg) + 'ید')]];
+  }
   function cekim(v) {
     var nom = v[0], inf = v[1], p = v[2], pg = v[3], on = v[4];
     var t = inf.slice(0, -1), kt = on ? t.slice(on.length) : t, sade = on ? inf.slice(on.length) : inf;
     var bil = !!on || (!!nom && !!BE_ALMAYAN[sade]);
     var w = function (x) { return ((nom ? nom + ' ' : '') + x).trim(); };
     var map = function (arr, fn) { return arr.map(fn); };
+    if (v[5]) return cekimOlumsuz(w, on, p, pg, kt, sade);
     if (sade === 'بودن' && !on) return [[
       ['Geniş / şimdiki zaman', map(HAST, w)],
       ['Geçmiş zaman', map(EKG, function (e) { return w('بود' + e); })],
@@ -186,7 +218,10 @@
   }
   function conjHTML(v) {
     if (!v) return '';
-    var c = cekim(v), lead = v[0] ? '<b lang="fa">' + esc(v[0]) + '</b> + <b lang="fa">' + esc(v[1]) + '</b> birleşik fiili' : '<b lang="fa">' + esc(v[1]) + '</b> fiili';
+    var c = cekim(v), lead;
+    if (v[5]) lead = (v[0] ? '<b lang="fa">' + esc(v[0]) + '</b> + <b lang="fa">' + esc(v[5]) + '</b> olumsuz birleşik fiili' : '<b lang="fa">' + esc(v[5]) + '</b> olumsuz fiili') +
+      ' (<b lang="fa">' + esc(v[1]) + '</b> fiilinden)';
+    else lead = v[0] ? '<b lang="fa">' + esc(v[0]) + '</b> + <b lang="fa">' + esc(v[1]) + '</b> birleşik fiili' : '<b lang="fa">' + esc(v[1]) + '</b> fiili';
     var box = function (name, forms, who) {
       return '<div class="tense"><h3>' + esc(name) + '</h3><ul lang="fa" dir="rtl">' + forms.map(function (x, i) {
         return '<li><span class="pr">' + (who || KISI)[i] + '</span>' + esc(x) + '</li>';

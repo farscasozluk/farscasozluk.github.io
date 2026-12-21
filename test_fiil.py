@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fiil import cekim
 data = json.load(open(sys.argv[1]))
 verbs = [r[11] for r in data['e'] if r[11]]
-py = [cekim(dict(zip(['nom', 'inf', 'p', 'pg', 'on'], v))) for v in verbs]
+py = [cekim(dict(zip(['nom', 'inf', 'p', 'pg', 'on', 'neg'], v))) for v in verbs]
 py = [[[[n, f] for n, f in rows], list(emir)] for rows, emir in py]
 js_src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'app.js'), encoding='utf-8').read()
 seg = js_src[js_src.index('/* ---------- fiil çekimi'):js_src.index('function conjHTML')]

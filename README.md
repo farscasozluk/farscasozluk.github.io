@@ -52,12 +52,14 @@ Adres "önceden doldurulmuş bağlantı" olarak yazılırsa, kelime alanına `KE
 
 ## Fiil çekimi
 Fiille biten maddelerde (رفتن، تقدیر کردن، دست از کار کشیدن…) çekim tablosu otomatik oluşturulur. Kökler şu sırayla aranır:
-1. Maddenin kendi başlığı: `کندن / کن` biçiminde yazılmış mastar / şimdiki zaman kökü (tabloya yeni fiil eklerken bu biçimi kullanmanız yeterli)
+1. Maddenin kendi başlığı: `کندن / کن` ya da `سر به آسمان سودن / سا` biçiminde yazılmış mastar / şimdiki zaman kökü (tabloya yeni fiil eklerken bu biçimi kullanmanız yeterli)
 2. `fiil_kokleri.json`: "بن مضارع افعال" notundaki liste
 3. `fiil.py` içindeki yaygın düzensiz fiiller tablosu
-4. Düzenli kurallar (‑یدن, ‑اندن)
+4. Düzenli kurallar (‑یدن, ‑اندن, ‑اردن)
 
-Kökü bu yollarla bulunamayan fiillere tablo gösterilmez. Arama kutusuna çekimli bir fiil yazıldığında (می‌روم، تقدیر می‌کنم، خواهم رفت) site mastarına yönlendirir.
+Başlığın "/" sonrası yalnızca kök gibi görünüyorsa kök sayılır: `نالیدن / از` (edat) ya da `سر به سجود نهادن / گذاشتن` (ikinci mastar) yok sayılır.
+Olumsuz mastarlar (سابقه نداشتن، به روی خود نیاوردن، برنگشتن) olumsuz çekilir. Harekeli (شماره گِرفتن) ve bitişik yazılmış (منعکس‌کردن) fiiller de tanınır.
+Kökü bu yollarla bulunamayan fiillere ve "… و …" ile iki ayrı fiil içeren deyimlere tablo gösterilmez. Arama kutusuna çekimli bir fiil yazıldığında (می‌روم، تقدیر می‌کنم، خواهم رفت) site mastarına yönlendirir.
 `python3 test_fiil.py _site/data/sozluk.json` komutu, sitedeki ve üreticideki çekim kurallarının aynı sonucu verdiğini denetler.
 
 ## Dosyalar
