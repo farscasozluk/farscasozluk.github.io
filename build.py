@@ -103,7 +103,7 @@ def slugify(fa, used):
 
 def group_entries(ents):
     groups = collections.OrderedDict()
-    for e in sorted(ents, key=lambda e: fa_sort_key(e['f'])):
+    for e in sorted(ents, key=lambda e: (fa_sort_key(e['f']), e['f'])):
         groups.setdefault(fa_key(e['f']) or e['f'], []).append(e)
     used, out = set(), []
     for key, es in groups.items():
@@ -167,9 +167,10 @@ def header_html(root, q=''):
     return f'''<header class="top">
   <div class="top-in">
     <a class="brand" href="{root}index.html"><span class="logo" aria-hidden="true"><span class="lt">T</span><span class="lf">ف</span></span><span>Farsça–Türkçe Sözlük</span></a>
-    <form class="topsearch" action="{root}index.html" method="get" role="search">
+    <form class="topsearch kb-host" action="{root}index.html" method="get" role="search">
       <label class="sr" for="tq">Sözlükte ara</label>
-      <input id="tq" name="q" type="search" value="{esc(q)}" placeholder="Farsça, Türkçe ya da okunuşla ara" autocomplete="off">
+      <input id="tq" name="q" type="search" value="{esc(q)}" placeholder="Farsça, Türkçe ya da okunuşla ara" autocomplete="off" data-klavye dir="auto">
+      <button type="button" class="kb-toggle" data-klavye-ac="tq" aria-expanded="false" aria-controls="klavye" title="Farsça klavye"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h1M9 10h1M12 10h1M15 10h1M18 10h0.01M7 14h10"/></svg><span lang="fa">فا</span></button>
     </form>
   </div>
 </header>'''
@@ -221,13 +222,13 @@ def build(args):
               'e': [[g['f'], g['o'], g['a'], g['x'], g['s'], g['z'], g['n'], g['t'], g['e'], g['d'], g['u']] for g in groups]}
     json.dump(sozluk, open(os.path.join(out, 'data', 'sozluk.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
 
-    css, js = read_asset('style.css'), read_asset('app.js')
+    css, js, kb = read_asset('style.css'), read_asset('app.js'), read_asset('klavye.js')
     app_body = read_asset('app.html')
     if args.preview:
         page = page_shell('Farsça–Türkçe Sözlük', 'Farsça–Türkçe sözlük: kelimeler, okunuşlar, örnek cümleler, kalıp ifadeler ve özel isimler.',
                           app_body.replace('{{ROOT}}', ''), '')
         page = page.replace('<link rel="stylesheet" href="assets/style.css">', f'<style>\n{css}\n</style>')
-        page = page.replace('</body>', f'<script>window.SITE_MODE="preview";\n{js}\n</script>\n</body>')
+        page = page.replace('</body>', f'<script>window.SITE_MODE="preview";\n{js}\n</script>\n<script>\n{kb}\n</script>\n</body>')
         open(os.path.join(out, 'index.html'), 'w').write(page)
         return
 
@@ -235,10 +236,11 @@ def build(args):
     os.makedirs(os.path.join(out, 'assets'))
     open(os.path.join(out, 'assets', 'style.css'), 'w').write(css)
     open(os.path.join(out, 'assets', 'app.js'), 'w').write(js)
+    open(os.path.join(out, 'assets', 'klavye.js'), 'w').write(kb)
     home = page_shell('Farsça–Türkçe Sözlük', 'Farsça–Türkçe sözlük: kelimeler, okunuşları, örnek cümleler, kalıp ifadeler ve özel isimler.',
                       app_body.replace('{{ROOT}}', ''), '', canonical=base,
                       extra_head='<script>window.SITE_MODE="site";</script>')
-    home = home.replace('</body>', '<script src="assets/app.js"></script>\n</body>')
+    home = home.replace('</body>', '<script src="assets/app.js"></script>\n<script src="assets/klavye.js"></script>\n</body>')
     open(os.path.join(out, 'index.html'), 'w').write(home)
 
     by_key = {fa_key(g['f']): g for g in groups}
@@ -254,7 +256,8 @@ def build(args):
         os.makedirs(d)
         title = f'{g["f"]} — Türkçe anlamı | Farsça–Türkçe Sözlük'
         desc = f'{g["f"]}' + (f' ({g["o"]})' if g['o'] else '') + ': ' + '; '.join(g['a'])[:150]
-        body = header_html('../../') + '<main class="wrap">' + entry_html(g, '../../', link_from_entry) + '</main>' + footer_html(built)
+        body = (header_html('../../') + '<main class="wrap">' + entry_html(g, '../../', link_from_entry) + '</main>' + footer_html(built)
+                + '<script src="../../assets/klavye.js" defer></script>')
         canon = f'{base}k/{urllib.parse.quote(g["u"])}/' if base else ''
         open(os.path.join(d, 'index.html'), 'w').write(page_shell(title, desc, body, '../../', canonical=canon))
         if base: urls.append(canon)

@@ -33,7 +33,36 @@
 
   /* ---------- veri ---------- */
   var S = null, E = [], BYKEY = {}, TURLER = [], GROUPS = [];
-  var LETTERS = 'ابپتثجچحخدذرزژسشصضطظعغفقکگلمنوهی'.split('');
+  var LETTERS = 'آابپتثجچحخدذرزژسشصضطظعغفقکگلمنوهی'.split('');
+  function firstLetter(s) {
+    s = String(s || '').replace(INVIS, '').replace(HARAKAT, '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
+      .replace(/[أإٱ]/g, 'ا').replace(/ؤ/g, 'و').replace(/[ۀة]/g, 'ه').replace(/ئ/g, 'ی');
+    for (var i = 0; i < s.length; i++) if (LETTERS.indexOf(s.charAt(i)) >= 0) return s.charAt(i);
+    return '';
+  }
+  /* kelimelere ayırma: boşluk ve noktalama ayırır; yarım boşluk (ZWNJ) kelimenin parçasıdır */
+  var FA_SEP = /[\s\-–—_\/.,،؛:!?؟«»"'()\[\]]+/;
+  function faTokens(s) { return faBase(s).split(FA_SEP).map(faKey).filter(Boolean); }
+  function faVariants(s) { return String(s || '').split(/\s*[\/،,]\s*/).map(faKey).filter(Boolean); }
+  /* aranan anahtar, kelime sınırlarına oturan ardışık kelimelerin birleşimine eşit mi? (آتش‌بس = آتش بس) */
+  function runAt(tokens, key) {
+    for (var i = 0; i < tokens.length; i++) {
+      var acc = '';
+      for (var k = i; k < tokens.length; k++) {
+        acc += tokens[k];
+        if (acc === key) return i;
+        if (acc.length >= key.length || key.indexOf(acc) !== 0) break;
+      }
+    }
+    return -1;
+  }
+  function seqAt(arr, sub) {
+    outer: for (var i = 0; i + sub.length <= arr.length; i++) {
+      for (var k = 0; k < sub.length; k++) if (arr[i + k] !== sub[k]) continue outer;
+      return i;
+    }
+    return -1;
+  }
   var GROUP_DEF = [
     { id: 'kelimeler', name: 'Kelimeler', names: ['Kelime'] },
     { id: 'kalip', name: 'Kalıp ifadeler', names: ['Kalıp ifade'] },
@@ -47,10 +76,17 @@
     E = j.e.map(function (r, i) {
       var e = { i: i, f: r[0], o: r[1], a: r[2], x: r[3], s: r[4], z: r[5], n: r[6], t: r[7], e: r[8], d: r[9], u: r[10] };
       e.fk = faKey(e.f);
-      e.ok = trKey(e.o).replace(/\s/g, '');
-      e.ak = e.a.map(trKey);
+      e.fl = firstLetter(e.f);
+      e.ft = faTokens(e.f);
+      e.fv = faVariants(e.f);
+      e.ov = String(e.o || '').split(/\s*[\/,;]\s*/).map(function (x) { return trKey(x).replace(/\s/g, ''); }).filter(Boolean);
+      e.ot = trKey(e.o).split(' ').filter(Boolean);
       e.ap = [];
-      e.ak.forEach(function (m) { m.split(/\s*(?:,|;| veya | ya da )\s*/).forEach(function (p) { if (p) e.ap.push(p.trim()); }); });
+      e.at = [];
+      e.a.forEach(function (m) {
+        String(m).split(/\s*[,;]\s*|\s+veya\s+|\s+ya da\s+/).forEach(function (p) { var k = trKey(p); if (k) e.ap.push(k); });
+        e.at.push(trKey(m).split(' ').filter(Boolean));
+      });
       e.sk = e.s.map(faKey);
       BYKEY[e.fk] = e;
       return e;
@@ -77,36 +113,32 @@
       var k = faKey(q);
       if (!k) return [];
       E.forEach(function (e) {
-        var sc = 0;
-        if (e.fk === k) sc = 100;
-        else if (e.fk.indexOf(k) === 0) sc = 80 - Math.min(20, (e.fk.length - k.length) * 0.5);
-        else if (e.sk.indexOf(k) >= 0) sc = 70;
-        else if (k.length >= 2 && e.fk.indexOf(k) > 0) sc = 45 - Math.min(15, (e.fk.length - k.length) * 0.2);
+        var sc = 0, at;
+        if (e.fk === k || e.fv.indexOf(k) >= 0) sc = 100;              // başlığın kendisi
+        else if ((at = runAt(e.ft, k)) === 0) sc = 80;                 // başlık bu kelimeyle başlıyor
+        else if (at > 0) sc = 60;                                      // başlıkta ayrı kelime olarak geçiyor
+        else if (e.sk.indexOf(k) >= 0) sc = 50;                        // eş anlamlısı
         if (sc) out.push([sc, e]);
       });
     } else {
-      var t = trKey(q), tn = t.replace(/\s/g, '');
-      if (!t) return [];
+      var t = trKey(q), tt = t.split(' ').filter(Boolean), tn = tt.join('');
+      if (!tn) return [];
       E.forEach(function (e) {
         var sc = 0;
-        if (e.ok && e.ok === tn) sc = 95;
-        else if (e.ap.indexOf(t) >= 0) sc = 90;
-        else if (e.ok && tn.length >= 3 && e.ok.indexOf(tn) === 0) sc = 72;
-        if (sc < 85) {
-          for (var j = 0; j < e.ak.length; j++) {
-            var m = e.ak[j];
-            if (m.indexOf(t + ' ') === 0) { sc = Math.max(sc, 70); break; }
-            if ((' ' + m + ' ').indexOf(' ' + t + ' ') >= 0) sc = Math.max(sc, 60);
-            else if (t.length >= 3 && (' ' + m).indexOf(' ' + t) >= 0) sc = Math.max(sc, 40);
-            else if (t.length >= 4 && m.indexOf(t) >= 0) sc = Math.max(sc, 25);
+        if (e.ov.indexOf(tn) >= 0) sc = 95;                            // okunuşun kendisi
+        else if (e.ap.indexOf(t) >= 0) sc = 90;                        // anlamlardan biri tam olarak bu
+        else {
+          for (var i = 0; i < e.at.length; i++) {
+            var at = seqAt(e.at[i], tt);
+            if (at === 0) { sc = 70; break; }                          // anlam bu kelimeyle başlıyor
+            if (at > 0) sc = Math.max(sc, 55);                         // anlamda ayrı kelime olarak geçiyor
           }
+          if (!sc && seqAt(e.ot, tt) >= 0) sc = 65;                    // okunuşta ayrı kelime olarak geçiyor
         }
         if (sc) out.push([sc, e]);
       });
     }
-    out.sort(function (a, b) {
-      return b[0] - a[0] || (a[1].t[0] || 0) - (b[1].t[0] || 0) || a[1].f.length - b[1].f.length || a[1].i - b[1].i;
-    });
+    out.sort(function (a, b) { return b[0] - a[0] || a[1].i - b[1].i; });   // eşit puanda alfabe sırası
     return out.map(function (x) { return x[1]; });
   }
 
@@ -148,7 +180,7 @@
   function showHome() {
     setHome(true);
     document.title = 'Farsça–Türkçe Sözlük';
-    if ($('#q').value !== query) $('#q').value = query;
+    if ($('#q').value.trim() !== query) $('#q').value = query;
     if (query) return showResults(query);
     var kel = (GROUPS[0] && GROUPS[0].items) || E;
     var pool = kel.filter(function (e) { return e.o && e.f.length < 18 && e.a.length >= 2; });
@@ -175,9 +207,9 @@
 
   function showResults(q) {
     var res = search(q);
-    var hint = isFa(q) ? 'Farsça başlıklarda' : 'Türkçe anlamlarda ve okunuşlarda';
+    var hint = isFa(q) ? 'Farsça başlıklarda tam kelime olarak' : 'Türkçe anlamlarda ve okunuşlarda tam kelime olarak';
     view('<p class="count">“' + esc(q) + '” için ' + hint + ' ' + fmt(res.length) + ' sonuç</p>' +
-      listWithMore(res, 60, 'Bu aramayla eşleşen madde yok. Yazımı kontrol edin ya da kelimenin kökünü deneyin; Farsça kelimeleri Arapça klavyeyle (ي ، ك) yazsanız da bulunur.'));
+      listWithMore(res, 60, 'Bu kelimeyle tam eşleşen madde yok. Arama yalnızca tam kelimeleri bulur: kelimenin sözlükteki yalın hâlini deneyin (fiillerde mastar: کردن، رفتن; Türkçede ek almamış hâli: ev, evden değil). Farsça kelimeleri Arapça klavyeyle (ي ، ك) yazsanız da bulunur.'));
   }
 
   function highlightFa(text, f) {
@@ -231,7 +263,8 @@
         return '<button class="chip" type="button" data-sub="' + t + '" aria-pressed="false">' + esc(TURLER[t].replace('Özel isim: ', '')) + ' · ' + fmt(n) + '</button>';
       })).join('') + '</div>' : '';
     view('<div class="pagehead"><h1>' + esc(g.name) + '</h1><p class="muted">' + fmt(g.items.length) + ' madde, Farsça alfabe sırasıyla</p></div>' +
-      '<label class="sr" for="sf">Bu bölümde ara</label><input class="inline-search" id="sf" type="search" placeholder="Bu bölümde ara (Farsça ya da Türkçe)">' +
+      '<div class="inline-host kb-host"><label class="sr" for="sf">Bu bölümde ara</label><input class="inline-search" id="sf" type="search" placeholder="Bu bölümde ara (Farsça ya da Türkçe)" autocomplete="off" data-klavye dir="auto">' +
+      '<button type="button" class="kb-toggle" data-klavye-ac="sf" aria-expanded="false" aria-controls="klavye"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h1M9 10h1M12 10h1M15 10h1M18 10h0.01M7 14h10"/></svg><span>Farsça klavye</span></button></div>' +
       subs + '<div id="slist"></div>');
     var cur = '';
     function draw() {
@@ -258,7 +291,7 @@
     var l = LETTERS[n];
     if (!l) return showHome();
     setHome(false);
-    var items = E.filter(function (e) { return e.fk.charAt(0) === l; });
+    var items = E.filter(function (e) { return e.fl === l; });
     document.title = l + ' harfi | Farsça–Türkçe Sözlük';
     var letters = LETTERS.map(function (x, i) { return '<a href="#harf-' + i + '" lang="fa"' + (i === n ? ' aria-current="page"' : '') + '>' + x + '</a>'; }).join('');
     view('<div class="pagehead"><h1><span class="fa-t" lang="fa">' + l + '</span> harfiyle başlayanlar</h1><p class="muted">' + fmt(items.length) + ' madde</p></div>' +
