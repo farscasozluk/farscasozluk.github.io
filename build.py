@@ -336,6 +336,13 @@ def build(args):
     print(f'{len(ents)} satır → {len(groups)} madde, {sum(1 for g in groups if g.get("v"))} maddede fiil çekimi')
     for inf, p, lst in celiski:
         print(f'  not: {inf} başlıkta kök "{p}", fiil kökleri listesinde {"/".join(lst)}')
+    # fiil gibi biten ama çekim tablosu çıkmayan maddeler (yazım hatası ya da kökü bilinmeyen fiil olabilir)
+    tablosuz = []
+    for g in groups:
+        kel = HAFIF_BOLUM.sub('', g['f']).split()
+        if kel and not g.get('v') and MASTAR_RE.search(HAREKE.sub('', kel[-1]).replace('\u200c', '')):
+            tablosuz.append(g['f'])
+    print(f'  tablosuz fiil adayı: {len(tablosuz)} — ' + ' | '.join(tablosuz))
 
     out = args.out
     if os.path.exists(out):
