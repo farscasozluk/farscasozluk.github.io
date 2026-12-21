@@ -74,7 +74,7 @@
   function prep(j) {
     S = j; TURLER = j.turler;
     E = j.e.map(function (r, i) {
-      var e = { i: i, f: r[0], o: r[1], a: r[2], x: r[3], s: r[4], z: r[5], n: r[6], t: r[7], e: r[8], d: r[9], u: r[10] };
+      var e = { i: i, f: r[0], o: r[1], a: r[2], x: r[3], s: r[4], z: r[5], n: r[6], t: r[7], e: r[8], d: r[9], u: r[10], v: r[11] || null };
       e.fk = faKey(e.f);
       e.fl = firstLetter(e.f);
       e.ft = faTokens(e.f);
@@ -142,6 +142,202 @@
     return out.map(function (x) { return x[1]; });
   }
 
+  /* ---------- fiil çekimi (fiil.py ile aynı kurallar) ---------- */
+  var KISI = ['من', 'تو', 'او', 'ما', 'شما', 'آنها'];
+  var EK = ['م', 'ی', 'د', 'یم', 'ید', 'ند'], EKG = ['م', 'ی', '', 'یم', 'ید', 'ند'];
+  var NAKLI = ['\u200cام', '\u200cای', ' است', '\u200cایم', '\u200cاید', '\u200cاند'];
+  var HAST = ['هستم', 'هستی', 'است', 'هستیم', 'هستید', 'هستند'];
+  var BASH = ['باشم', 'باشی', 'باشد', 'باشیم', 'باشید', 'باشند'];
+  var KHAH = ['خواهم', 'خواهی', 'خواهد', 'خواهیم', 'خواهید', 'خواهند'];
+  var BE_ALMAYAN = { 'کردن': 1, 'شدن': 1, 'نمودن': 1, 'گردیدن': 1 };
+  function be(k) {
+    if (k.charAt(0) === 'آ') return 'بیا' + k.slice(1);
+    if (k.slice(0, 2) === 'ای') return 'ب' + k;
+    if (k.charAt(0) === 'ا') return 'بی' + k.slice(1);
+    return 'ب' + k;
+  }
+  function cekim(v) {
+    var nom = v[0], inf = v[1], p = v[2], pg = v[3], on = v[4];
+    var t = inf.slice(0, -1), kt = on ? t.slice(on.length) : t, sade = on ? inf.slice(on.length) : inf;
+    var bil = !!on || (!!nom && !!BE_ALMAYAN[sade]);
+    var w = function (x) { return ((nom ? nom + ' ' : '') + x).trim(); };
+    var map = function (arr, fn) { return arr.map(fn); };
+    if (sade === 'بودن' && !on) return [[
+      ['Geniş / şimdiki zaman', map(HAST, w)],
+      ['Geçmiş zaman', map(EKG, function (e) { return w('بود' + e); })],
+      ['Duyulan geçmiş (-miş)', map(NAKLI, function (e) { return w('بوده' + e); })],
+      ['Dilek kipi', map(BASH, w)],
+      ['Gelecek zaman', map(KHAH, function (k) { return w(k + ' بود'); })]], [w('باش'), w('باشید')]];
+    if (sade === 'داشتن' && !on) return [[
+      ['Geniş / şimdiki zaman', map(EK, function (e) { return w('دار' + e); })],
+      ['Geçmiş zaman', map(EKG, function (e) { return w('داشت' + e); })],
+      ['Duyulan geçmiş (-miş)', map(NAKLI, function (e) { return w('داشته' + e); })],
+      ['Dilek kipi', map(BASH, function (x) { return w('داشته ' + x); })],
+      ['Gelecek zaman', map(KHAH, function (k) { return w(k + ' داشت'); })]], [w('داشته باش'), w('داشته باشید')]];
+    var mi = on + 'می\u200c';
+    return [[
+      ['Geniş / şimdiki zaman', map(EK, function (e) { return w(mi + pg + e); })],
+      ['Geçmiş zaman', map(EKG, function (e) { return w(t + e); })],
+      ['Sürekli geçmiş', map(EKG, function (e) { return w(mi + kt + e); })],
+      ['Duyulan geçmiş (-miş)', map(NAKLI, function (e) { return w(t + 'ه' + e); })],
+      ['Dilek kipi', map(EK, function (e) { return w((bil ? on + pg : be(pg)) + e); })],
+      ['Gelecek zaman', map(KHAH, function (k) { return w((on ? on + ' ' : '') + k + ' ' + kt); })]],
+      [w(bil ? on + p : be(p)), w((bil ? on + pg : be(pg)) + 'ید')]];
+  }
+  function conjHTML(v) {
+    if (!v) return '';
+    var c = cekim(v), lead = v[0] ? '<b lang="fa">' + esc(v[0]) + '</b> + <b lang="fa">' + esc(v[1]) + '</b> birleşik fiili' : '<b lang="fa">' + esc(v[1]) + '</b> fiili';
+    var box = function (name, forms, who) {
+      return '<div class="tense"><h3>' + esc(name) + '</h3><ul lang="fa" dir="rtl">' + forms.map(function (x, i) {
+        return '<li><span class="pr">' + (who || KISI)[i] + '</span>' + esc(x) + '</li>';
+      }).join('') + '</ul></div>';
+    };
+    return '<section class="block conj"><h2>Fiil çekimi</h2><p class="stems">' + lead + ' · geçmiş zaman kökü <b lang="fa">' + esc(v[1].slice(0, -1)) +
+      '</b> · şimdiki zaman kökü <b lang="fa">' + esc(v[4] + v[2]) + '</b></p><div class="tenses">' +
+      c[0].map(function (r) { return box(r[0], r[1]); }).join('') + box('Emir', c[1], ['تو', 'شما']) +
+      '</div><p class="note small">Tablo, fiilin köklerinden kurallarla otomatik oluşturulmuştur.</p></section>';
+  }
+
+  /* ---------- çekimli fiilden mastara ---------- */
+  var P2I = null, T2I = null;
+  var ONEK = ['', 'بر', 'در', 'باز', 'فرو', 'فرا', 'وا', 'ور'];
+  var VEK = ['هایم', 'هاید', 'هاند', 'هام', 'های', 'یم', 'ید', 'ند', 'م', 'ی', 'د', 'ه', ''];
+  var VEK_GECMIS = { 'هایم': 1, 'هاید': 1, 'هاند': 1, 'هام': 1, 'های': 1, 'ه': 1 };
+  function buildVK() {
+    P2I = {}; T2I = {};
+    var add = function (m, k, v) { if (!k) return; (m[k] = m[k] || []); if (m[k].indexOf(v) < 0) m[k].push(v); };
+    (S.vk || []).forEach(function (r) {
+      add(P2I, faKey(r[1] + r[2]), r[0]); add(P2I, faKey(r[1] + r[3]), r[0]); add(T2I, faKey(r[0].slice(0, -1)), r[0]);
+    });
+  }
+  function lemmas(tok) {
+    if (!P2I) buildVK();
+    var k = faKey(tok), out = [];
+    if (k.length < 2) return out;
+    ONEK.forEach(function (on) {
+      if (k.indexOf(on) !== 0) return;
+      var r1 = k.slice(on.length);
+      ['', 'می', 'نمی', 'ب', 'ن'].forEach(function (pre) {
+        if (r1.indexOf(pre) !== 0) return;
+        var r0 = r1.slice(pre.length), vars = [r0];
+        if ((pre === 'ب' || pre === 'ن') && r0.slice(0, 2) === 'یا') vars.push('ا' + r0.slice(2));   // بیا… / نیا… ← آ…
+        if ((pre === 'ب' || pre === 'ن') && r0.charAt(0) === 'ی') vars.push('ا' + r0.slice(1));      // بیفت… ← افت…
+        vars.forEach(function (r2) {
+          VEK.forEach(function (end) {
+            if (r2.length <= end.length || r2.slice(r2.length - end.length) !== end) return;
+            var st = on + r2.slice(0, r2.length - end.length);
+            if (pre !== 'ن' && !VEK_GECMIS[end]) (P2I[st] || []).forEach(function (x) { if (out.indexOf(x) < 0) out.push(x); });
+            if (pre !== 'ب') (T2I[st] || []).forEach(function (x) { if (out.indexOf(x) < 0) out.push(x); });
+          });
+        });
+      });
+    });
+    return out;
+  }
+  /* çekimli bir fiil içeren sorguyu mastarlı biçime çevirir: "تقدیر می‌کنم" → "تقدیر کردن" */
+  function lemmaQuery(q) {
+    if (!T2I) buildVK();
+    var s = faBase(q).replace(/(^|\s)(ن?می)\s+/g, '$1$2\u200c');
+    var toks = s.split(/\s+/).filter(Boolean), outs = [];
+    var push = function (x) { if (outs.indexOf(x) < 0) outs.push(x); };
+    for (var i = 0; i < toks.length - 1; i++) {              // gelecek zaman: خواهم رفت → رفتن
+      if (KHAH.indexOf(toks[i]) >= 0) (T2I[faKey(toks[i + 1])] || []).forEach(function (inf) {
+        push(toks.slice(0, i).concat([inf], toks.slice(i + 2)).join(' '));
+      });
+    }
+    for (var k = toks.length - 1; k >= 0; k--) {
+      lemmas(toks[k]).forEach(function (inf) { push(toks.slice(0, k).concat([inf], toks.slice(k + 1)).join(' ')); });
+    }
+    return outs;
+  }
+
+  /* ---------- "Bunu mu demek istediniz?" ---------- */
+  function ed1(a, b) {
+    if (a === b) return true;
+    var la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > 1) return false;
+    var i = 0, j = 0, diff = 0;
+    while (i < la && j < lb) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++diff > 1) return false;
+      if (la > lb) i++; else if (lb > la) j++; else { i++; j++; }
+    }
+    return diff + (la - i) + (lb - j) <= 1;
+  }
+  var TRTOK = null;
+  function didYouMean(q) {
+    var out = [];
+    var push = function (x) { if (x && out.indexOf(x) < 0 && out.length < 6) out.push(x); };
+    if (isFa(q)) {
+      var toks = faBase(q).split(/\s+/).filter(Boolean), last = toks[toks.length - 1] || '', head = toks.slice(0, -1).join(' ');
+      var lk = faKey(last);
+      ['هایی', 'های', 'ها', 'ترین', 'تر', 'ای', 'ان', 'ات', 'مان', 'تان', 'شان', 'ی', 'م', 'ت', 'ش', 'را'].forEach(function (suf) {
+        if (lk.length > suf.length + 1 && lk.slice(-suf.length) === suf) {
+          var c = ((head ? head + ' ' : '') + lk.slice(0, -suf.length)).trim();
+          if (search(c).length) push(c);
+        }
+      });
+      var k = faKey(q);
+      if (k.length >= 4) E.forEach(function (e) { if (out.length < 6 && e.fk !== k && Math.abs(e.fk.length - k.length) <= 1 && ed1(e.fk, k)) push(e.f); });
+    } else {
+      var t = trKey(q);
+      if (!TRTOK) {
+        TRTOK = {};
+        E.forEach(function (e) { e.at.forEach(function (ts) { ts.forEach(function (x) { if (x.length >= 2) TRTOK[x] = 1; }); }); e.ot.forEach(function (x) { if (x.length >= 2) TRTOK[x] = 1; }); });
+      }
+      var words = t.split(' '), lw = words[words.length - 1], pre = words.slice(0, -1).join(' ');
+      var EKLER = /^(l[ae]r)?([iu]m|[iu]n|[iu]miz|[iu]niz|s?[iu]|m|n)?(n?d[ae]n|n?t[ae]n|n?d[ae]|n?t[ae]|y?[ae]|n[ae]|n?[iu]n|y?[iu]|y?l[ae]|ki)?$/;
+      var pref = Object.keys(TRTOK).filter(function (x) { return lw.length > x.length && lw.indexOf(x) === 0 && x.length >= 2 && EKLER.test(lw.slice(x.length)); })
+        .sort(function (a, b) { return b.length - a.length; });
+      pref.slice(0, 3).forEach(function (x) { var c = (pre ? pre + ' ' : '') + x; if (search(c).length) push(c); });
+      if (lw.length >= 5) Object.keys(TRTOK).forEach(function (x) { if (out.length < 6 && x !== lw && Math.abs(x.length - lw.length) <= 1 && ed1(x, lw)) { var c = (pre ? pre + ' ' : '') + x; if (search(c).length) push(c); } });
+    }
+    return out;
+  }
+
+  /* ---------- yazarken öneriler: bu harflerle başlayan maddeler ---------- */
+  function completions(q, n) {
+    q = (q || '').trim();
+    var out = [];
+    if (!q) return out;
+    if (isFa(q)) {
+      var k = faKey(q);
+      E.forEach(function (e) { if (e.fk.length > k.length && e.fk.indexOf(k) === 0) out.push([e.fk.length, e]); });
+    } else {
+      var t = trKey(q), tn = t.replace(/\s/g, '');
+      if (tn.length < 2) return [];
+      E.forEach(function (e) {
+        var best = 0;
+        e.ov.forEach(function (o) { if (o.length > tn.length && o.indexOf(tn) === 0) best = best || o.length; });
+        e.ap.forEach(function (a) { if (a.length > t.length && a.indexOf(t) === 0) best = best ? Math.min(best, a.length) : a.length; });
+        if (best) out.push([best, e]);
+      });
+    }
+    out.sort(function (a, b) { return a[0] - b[0] || a[1].i - b[1].i; });
+    return out.slice(0, n || 8).map(function (x) { return x[1]; });
+  }
+
+  /* ---------- benzer maddeler (build.py related_index ile aynı) ---------- */
+  var STOPK = null, HAFIFK = null, TOKIDX = null;
+  function related(e, limit) {
+    if (!TOKIDX) {
+      STOPK = {}; HAFIFK = {}; TOKIDX = {};
+      'در به از با را و که این آن بر تا برای یک هر می هم نیز یا چه کسی چیزی خود'.split(' ').forEach(function (w) { STOPK[faKey(w)] = 1; });
+      'کردن شدن دادن زدن داشتن گرفتن کشیدن آوردن آمدن رفتن بودن افتادن خوردن گذاشتن بردن یافتن انداختن رسیدن نهادن گفتن ساختن گشتن ماندن بستن نمودن'.split(' ').forEach(function (w) { HAFIFK[faKey(w)] = 1; });
+      E.forEach(function (x) { var seen = {}; x.ft.forEach(function (w) { if (seen[w]) return; seen[w] = 1; (TOKIDX[w] = TOKIDX[w] || []).push(x); }); });
+    }
+    var head = faTokens(String(e.f).replace(/\s+[-–—]\s+.*$|\s*\(.*$|\s*[\/،,].*$/, '')).filter(function (w) { return !STOPK[w] && w.length >= 2; });
+    var key = head.filter(function (w) { return !HAFIFK[w]; })[0] || head[0];
+    if (!key) return [];
+    return (TOKIDX[key] || []).filter(function (x) { return x !== e; })
+      .sort(function (a, b) { return a.ft.length - b.ft.length || a.i - b.i; }).slice(0, limit || 12);
+  }
+  function formLink(word) {
+    var u = (S && S.form) || '';
+    if (!u) return '';
+    return u.indexOf('KELIME') >= 0 ? u.replace('KELIME', encodeURIComponent(word)) : u;
+  }
+
   /* ---------- parçalar ---------- */
   function entryHref(e) { return MODE === 'preview' ? '#k-' + e.i : 'k/' + encodeURIComponent(e.u) + '/'; }
   function trunc(s, n) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }
@@ -206,10 +402,29 @@
   }
 
   function showResults(q) {
-    var res = search(q);
+    var res = search(q), extra = '';
+    var comp = completions(q, 8);
+    var compHTML = comp.length ? '<div class="sugg"><span class="sugg-lbl">Bununla başlayanlar:</span>' + comp.map(function (e) {
+      return '<a class="sugg-item" href="' + entryHref(e) + '"><span lang="fa" dir="rtl">' + esc(e.f) + '</span><small>' + esc(trunc(e.a[0] || '', 40)) + '</small></a>';
+    }).join('') + '</div>' : '';
+    if (!res.length && isFa(q)) {
+      var lq = lemmaQuery(q), shown = null;
+      for (var i = 0; i < lq.length; i++) { var r2 = search(lq[i]); if (r2.length) { res = r2; shown = lq[i]; break; } }
+      if (shown) extra = '<p class="didyou">“' + esc(q) + '” çekimli bir fiil gibi görünüyor. Mastar hâli <a href="#" data-q="' + esc(shown) + '" lang="fa">' + esc(shown) + '</a> için sonuçlar gösteriliyor:</p>';
+    }
     var hint = isFa(q) ? 'Farsça başlıklarda tam kelime olarak' : 'Türkçe anlamlarda ve okunuşlarda tam kelime olarak';
-    view('<p class="count">“' + esc(q) + '” için ' + hint + ' ' + fmt(res.length) + ' sonuç</p>' +
-      listWithMore(res, 60, 'Bu kelimeyle tam eşleşen madde yok. Arama yalnızca tam kelimeleri bulur: kelimenin sözlükteki yalın hâlini deneyin (fiillerde mastar: کردن، رفتن; Türkçede ek almamış hâli: ev, evden değil). Farsça kelimeleri Arapça klavyeyle (ي ، ك) yazsanız da bulunur.'));
+    if (!res.length) {
+      var dym = didYouMean(q), fl = formLink(q);
+      view(compHTML + '<p class="count">“' + esc(q) + '” için ' + hint + ' 0 sonuç</p>' +
+        (dym.length ? '<div class="didyou"><span>Bunu mu demek istediniz?</span> ' + dym.map(function (x) {
+          return '<button class="chip" type="button" data-q="' + esc(x) + '"' + (isFa(x) ? ' lang="fa"' : '') + '>' + esc(x) + '</button>';
+        }).join(' ') + '</div>' : '') +
+        '<div class="empty">Bu kelimeyle tam eşleşen madde yok. Arama yalnızca tam kelimeleri bulur: kelimenin sözlükteki yalın hâlini deneyin (fiillerde mastar: کردن، رفتن; Türkçede ek almamış hâli: ev, evden değil). Farsça kelimeleri Arapça klavyeyle (ي ، ك) yazsanız da bulunur.' +
+        (fl ? '<p class="feedback"><a class="fb-btn" href="' + esc(fl) + '" target="_blank" rel="noopener">Bu kelimeyi sözlüğe önerin</a></p>' : '') + '</div>');
+      return;
+    }
+    view(compHTML + extra + '<p class="count">“' + esc(shown || q) + '” için ' + hint + ' ' + fmt(res.length) + ' sonuç</p>' +
+      listWithMore(res, 60, ''));
   }
 
   function highlightFa(text, f) {
@@ -247,9 +462,21 @@
       '<div class="entry-head"><h1 class="hw" lang="fa" dir="rtl">' + esc(e.f) + '</h1>' +
       (e.o ? '<p class="translit">' + esc(e.o) + '</p>' : '') + '<div class="chips">' + chips + '</div></div>' +
       '<section class="block"><h2>Anlamları</h2><ol class="means">' + e.a.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ol>' +
-      (e.n ? '<p class="note">' + esc(e.n) + '</p>' : '') + '</section>' + rel + exs +
+      (e.n ? '<p class="note">' + esc(e.n) + '</p>' : '') + '</section>' + rel + exs + conjHTML(e.v) + relatedHTML(e) + feedbackHTML(e.f) +
       '</article>');
     $('#back').addEventListener('click', function (ev) { ev.preventDefault(); if (history.length > 1) history.back(); else location.hash = ''; });
+  }
+
+  function relatedHTML(e) {
+    var r = related(e, 12);
+    if (!r.length) return '';
+    return '<section class="block"><h2>Benzer maddeler</h2><div class="terms">' + r.map(function (x) {
+      return '<a class="term" lang="fa" dir="rtl" href="' + entryHref(x) + '">' + esc(x.f) + '</a>';
+    }).join('') + '</div></section>';
+  }
+  function feedbackHTML(word) {
+    var u = formLink(word);
+    return u ? '<p class="feedback"><a class="fb-btn" href="' + esc(u) + '" target="_blank" rel="noopener">Hata bildir / öneri gönder</a><span class="muted"> Bu maddede bir yanlış ya da eksik gördüyseniz yazın.</span></p>' : '';
   }
 
   function showSection(id, sub) {

@@ -6,11 +6,12 @@ Kullanım:
   python build.py --sozluk-csv <URL> --out _site --base-url https://ornek.github.io/sozluk/
   python build.py --xlsx Farsca_Sozluk.xlsx --out preview --preview     (tek sayfalık önizleme)
 """
-import argparse, csv, io, json, os, re, shutil, sys, html, hashlib, datetime, urllib.request, collections
+import argparse, csv, io, json, os, re, shutil, sys, html, hashlib, datetime, urllib.request, urllib.parse, collections
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from script_util import script
 from textnorm import clean_display, fa_key, tr_key
 from fa_sort import fa_sort_key
+from fiil import kok_tablosu, fiil_coz, cekim, KISI, LISTE, HAFIF_BOLUM
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TURLER = ['Kelime', 'Kalıp ifade', 'Deyim / ifade', 'Deyim / atasözü', 'Edat / bağlaç', 'İkileme', 'Argo',
@@ -131,6 +132,90 @@ def group_entries(ents):
     return out
 
 
+# ---------- fiiller ve benzer maddeler ----------
+STOP = {fa_key(w) for w in 'در به از با را و که این آن بر تا برای یک هر می هم نیز یا چه کسی چیزی خود را'.split()}
+HAFIF = {fa_key(w) for w in 'کردن شدن دادن زدن داشتن گرفتن کشیدن آوردن آمدن رفتن بودن افتادن خوردن گذاشتن بردن یافتن انداختن رسیدن نهادن گفتن ساختن گشتن ماندن بستن نمودن'.split()}
+FA_SEP = re.compile(r'[\s\-–—_/.,،؛:!?؟«»"\'()\[\]]+')
+
+
+def fa_tokens(s):
+    return [k for k in (fa_key(w) for w in FA_SEP.split(clean_display(s))) if k]
+
+
+def annotate_verbs(groups):
+    """Her maddeye fiil bilgisi ekler (g['v']); arama için kök listesini ve çelişkileri döndürür."""
+    pair_re = re.compile(r'^\s*(\S+[دت]ن)\s*/\s*(\S+)\s*$')
+    heads, own = {}, {}
+    for i, g in enumerate(groups):
+        m = pair_re.match(g['f'])
+        if m:
+            inf, p = m.group(1).replace('\u200c', ''), m.group(2)
+            heads.setdefault(inf, p)
+            own[i] = (p, p + 'ی' if p.endswith(('ا', 'آ')) else p)
+    tablo = kok_tablosu(heads)
+    vk = {}
+    for i, g in enumerate(groups):
+        f = fiil_coz(g['f'], tablo, own.get(i))
+        g['v'] = [f['nom'], f['inf'], f['p'], f['pg'], f['on']] if f else None
+        if f and (i not in own or f['inf'] not in tablo):
+            vk.setdefault(f['inf'], [f['inf'], f['on'], f['p'], f['pg']])
+    for inf, (p, pg, _) in tablo.items():
+        vk.setdefault(inf, [inf, '', p, pg])
+    celiski = [(inf, p, LISTE[inf]) for inf, p in heads.items() if inf in LISTE and p not in LISTE[inf]]
+    return sorted(vk.values()), celiski
+
+
+def related_index(groups, limit=12):
+    """Aynı anahtar kelimeyi (ilk içerik kelimesi) ayrı kelime olarak içeren diğer maddeler."""
+    toks = [fa_tokens(g['f']) for g in groups]
+    idx = collections.defaultdict(list)
+    for i, t in enumerate(toks):
+        for w in set(t):
+            idx[w].append(i)
+    rel = []
+    for i, g in enumerate(groups):
+        # anahtar: başlığın "/", " - ", "(" öncesindeki ilk içerik kelimesi; yalnızca hafif fiil varsa o fiil
+        head = [w for w in fa_tokens(HAFIF_BOLUM.sub('', g['f'])) if w not in STOP and len(w) >= 2]
+        key = next((w for w in head if w not in HAFIF), head[0] if head else None)
+        cands = [j for j in idx.get(key, []) if j != i] if key else []
+        cands.sort(key=lambda j: (len(toks[j]), j))
+        rel.append(cands[:limit])
+    return rel
+
+
+def read_settings():
+    p = os.path.join(HERE, 'ayarlar.json')
+    try:
+        return json.load(open(p, encoding='utf-8'))
+    except Exception:
+        return {}
+
+
+def form_link(url, word):
+    if not url:
+        return ''
+    return url.replace('KELIME', urllib.parse.quote(word)) if 'KELIME' in url else url
+
+
+def conj_html(v):
+    if not v:
+        return ''
+    f = {'nom': v[0], 'inf': v[1], 'p': v[2], 'pg': v[3], 'on': v[4]}
+    rows, emir = cekim(f)
+    lead = (f'<b lang="fa">{esc(f["nom"])}</b> + <b lang="fa">{esc(f["inf"])}</b> birleşik fiili' if f['nom']
+            else f'<b lang="fa">{esc(f["inf"])}</b> fiili')
+    stems = (f'<p class="stems">{lead} · geçmiş zaman kökü <b lang="fa">{esc(f["inf"][:-1])}</b>'
+             f' · şimdiki zaman kökü <b lang="fa">{esc(f["on"] + f["p"])}</b></p>')
+    boxes = ''.join(
+        f'<div class="tense"><h3>{esc(name)}</h3><ul lang="fa" dir="rtl">'
+        + ''.join(f'<li><span class="pr">{KISI[i]}</span>{esc(x)}</li>' for i, x in enumerate(forms))
+        + '</ul></div>' for name, forms in rows)
+    boxes += (f'<div class="tense"><h3>Emir</h3><ul lang="fa" dir="rtl"><li><span class="pr">تو</span>{esc(emir[0])}</li>'
+              f'<li><span class="pr">شما</span>{esc(emir[1])}</li></ul></div>')
+    return (f'<section class="block conj"><h2>Fiil çekimi</h2>{stems}<div class="tenses">{boxes}</div>'
+            '<p class="note small">Tablo, fiilin köklerinden kurallarla otomatik oluşturulmuştur.</p></section>')
+
+
 # ---------- çıktı ----------
 def esc(s):
     return html.escape(s or '', quote=True)
@@ -176,7 +261,7 @@ def header_html(root, q=''):
 </header>'''
 
 
-def entry_html(g, root, link):
+def entry_html(g, root, link, related=None, form_url=''):
     turs = ''.join(f'<span class="chip">{esc(TURLER[t])}</span>' for t in g['t'])
     tags = ''.join(f'<span class="chip ghost">{esc(e)}</span>' for e in g['e'])
     means = ''.join(f'<li>{esc(a)}</li>' for a in g['a'])
@@ -201,7 +286,25 @@ def entry_html(g, root, link):
   <section class="block"><h2>Anlamları</h2><ol class="means">{means}</ol>{note}</section>
   {rel}
   {exs}
+  {conj_html(g.get('v'))}
+  {related_html(related, link)}
+  {feedback_html(form_url, g['f'])}
 </article>'''
+
+
+def related_html(related, link):
+    if not related:
+        return ''
+    items = ''.join(f'<a class="term" lang="fa" dir="rtl" href="{link(r["f"])}">{esc(r["f"])}</a>' for r in related)
+    return f'<section class="block"><h2>Benzer maddeler</h2><div class="terms">{items}</div></section>'
+
+
+def feedback_html(form_url, word):
+    u = form_link(form_url, word)
+    if not u:
+        return ''
+    return (f'<p class="feedback"><a class="fb-btn" href="{esc(u)}" target="_blank" rel="noopener">Hata bildir / öneri gönder</a>'
+            '<span class="muted"> Bu maddede bir yanlış ya da eksik gördüyseniz yazın.</span></p>')
 
 
 def build(args):
@@ -211,15 +314,22 @@ def build(args):
         sys.exit(f'HATA: tabloda yalnızca {len(ents)} yayınlanabilir satır bulundu (en az {args.min_entries} bekleniyordu). '
                  'Tablo bağlantısını ve sütun başlıklarını kontrol edin; site değiştirilmedi.')
     groups = group_entries(ents)
+    vk, celiski = annotate_verbs(groups)
+    rel = related_index(groups)
+    settings = read_settings()
+    form_url = (settings.get('oneri_form_url') or '').strip()
     built = datetime.date.today().isoformat()
-    print(f'{len(ents)} satır → {len(groups)} madde')
+    print(f'{len(ents)} satır → {len(groups)} madde, {sum(1 for g in groups if g.get("v"))} maddede fiil çekimi')
+    for inf, p, lst in celiski:
+        print(f'  not: {inf} başlıkta kök "{p}", fiil kökleri listesinde {"/".join(lst)}')
 
     out = args.out
     if os.path.exists(out):
         shutil.rmtree(out)
     os.makedirs(os.path.join(out, 'data'))
-    sozluk = {'v': 1, 'built': built, 'turler': TURLER,
-              'e': [[g['f'], g['o'], g['a'], g['x'], g['s'], g['z'], g['n'], g['t'], g['e'], g['d'], g['u']] for g in groups]}
+    sozluk = {'v': 2, 'built': built, 'turler': TURLER, 'form': form_url, 'vk': vk,
+              'e': [[g['f'], g['o'], g['a'], g['x'], g['s'], g['z'], g['n'], g['t'], g['e'], g['d'], g['u'], g.get('v') or 0]
+                    for g in groups]}
     json.dump(sozluk, open(os.path.join(out, 'data', 'sozluk.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
 
     css, js, kb = read_asset('style.css'), read_asset('app.js'), read_asset('klavye.js')
@@ -237,9 +347,13 @@ def build(args):
     open(os.path.join(out, 'assets', 'style.css'), 'w').write(css)
     open(os.path.join(out, 'assets', 'app.js'), 'w').write(js)
     open(os.path.join(out, 'assets', 'klavye.js'), 'w').write(kb)
-    home = page_shell('Farsça–Türkçe Sözlük', 'Farsça–Türkçe sözlük: kelimeler, okunuşları, örnek cümleler, kalıp ifadeler ve özel isimler.',
+    home_desc = (f'Farsça kelimelerin Türkçe anlamları, okunuşları ve örnek cümleleri: {len(groups):,} madde, fiil çekimleri, '
+                 'kalıp ifadeler, deyimler ve özel isimler.').replace(',', '.')
+    home = page_shell('Farsça–Türkçe Sözlük | Farsça kelimelerin Türkçe anlamları ve okunuşları', home_desc,
                       app_body.replace('{{ROOT}}', ''), '', canonical=base,
-                      extra_head='<script>window.SITE_MODE="site";</script>')
+                      extra_head='<script>window.SITE_MODE="site";</script>\n' + og_tags('Farsça–Türkçe Sözlük', home_desc, base)
+                      + jsonld({'@context': 'https://schema.org', '@type': 'WebSite', 'name': 'Farsça–Türkçe Sözlük',
+                                'url': base, 'inLanguage': ['tr', 'fa']}))
     home = home.replace('</body>', '<script src="assets/app.js"></script>\n<script src="assets/klavye.js"></script>\n</body>')
     open(os.path.join(out, 'index.html'), 'w').write(home)
 
@@ -254,12 +368,22 @@ def build(args):
     for gi, g in enumerate(groups):
         d = os.path.join(kdir, g['u'])
         os.makedirs(d)
-        title = f'{g["f"]} — Türkçe anlamı | Farsça–Türkçe Sözlük'
-        desc = f'{g["f"]}' + (f' ({g["o"]})' if g['o'] else '') + ': ' + '; '.join(g['a'])[:150]
-        body = (header_html('../../') + '<main class="wrap">' + entry_html(g, '../../', link_from_entry) + '</main>' + footer_html(built)
-                + '<script src="../../assets/klavye.js" defer></script>')
+        ad = HAFIF_BOLUM.sub('', g['f']).strip() or g['f']
+        ok = HAFIF_BOLUM.sub('', g['o']).strip() if g['o'] else ''
+        title = f'{ad} ne demek? Türkçe anlamı' + (' ve okunuşu' if g['o'] else '') + ' | Farsça–Türkçe Sözlük'
+        desc = trunc(f'{ad}' + (f' ({ok})' if ok else '') + ': Farsçadan Türkçeye anlamı ' + '; '.join(g['a'])
+                     + ('. Örnek cümleler' if g['x'] else '') + ('. Fiil çekimi' if g.get('v') else '') + '.', 158)
+        body = (header_html('../../') + '<main class="wrap">'
+                + entry_html(g, '../../', link_from_entry, [groups[j] for j in rel[gi]], form_url)
+                + '</main>' + footer_html(built) + '<script src="../../assets/klavye.js" defer></script>')
         canon = f'{base}k/{urllib.parse.quote(g["u"])}/' if base else ''
-        open(os.path.join(d, 'index.html'), 'w').write(page_shell(title, desc, body, '../../', canonical=canon))
+        ld = {'@context': 'https://schema.org', '@type': 'DefinedTerm', 'name': g['f'], 'inLanguage': 'fa',
+              'description': '; '.join(g['a'])[:500],
+              'inDefinedTermSet': {'@type': 'DefinedTermSet', 'name': 'Farsça–Türkçe Sözlük', 'url': base or None}}
+        if g['o']: ld['alternateName'] = g['o']
+        if canon: ld['url'] = canon
+        open(os.path.join(d, 'index.html'), 'w').write(
+            page_shell(title, desc, body, '../../', canonical=canon, extra_head=og_tags(title, desc, canon) + jsonld(ld)))
         if base: urls.append(canon)
     if base:
         with open(os.path.join(out, 'sitemap.xml'), 'w') as f:
@@ -270,6 +394,24 @@ def build(args):
         open(os.path.join(out, 'robots.txt'), 'w').write(f'User-agent: *\nAllow: /\nSitemap: {base}sitemap.xml\n')
     open(os.path.join(out, '404.html'), 'w').write(page_shell('Sayfa bulunamadı', '', header_html('') + '<main class="wrap"><h1>Bu sayfa bulunamadı</h1><p><a href="index.html">Sözlüğün ana sayfasına dönün</a> ve kelimeyi arama kutusuna yazın.</p></main>', ''))
     open(os.path.join(out, '.nojekyll'), 'w').write('')
+
+
+def trunc(s, n):
+    return s if len(s) <= n else s[:n - 1].rsplit(' ', 1)[0] + '…'
+
+
+def og_tags(title, desc, url):
+    t = [f'<meta property="og:title" content="{esc(title)}">', f'<meta property="og:description" content="{esc(desc)}">',
+         '<meta property="og:type" content="website">', '<meta property="og:locale" content="tr_TR">',
+         '<meta property="og:site_name" content="Farsça–Türkçe Sözlük">', '<meta name="twitter:card" content="summary">']
+    if url:
+        t.append(f'<meta property="og:url" content="{esc(url)}">')
+    return '\n'.join(t) + '\n'
+
+
+def jsonld(obj):
+    s = json.dumps(obj, ensure_ascii=False).replace('</', '<\\/')
+    return f'<script type="application/ld+json">{s}</script>\n'
 
 
 def footer_html(built):

@@ -42,9 +42,28 @@ Bir alan adı alırsanız (ör. `farscasozluk.com`), **Settings → Pages → Cu
 - Site her sabah kendiliğinden güncellenir. Hemen görmek isterseniz **Actions → Run workflow** deyin.
 - Güvenlik önlemi: Tablo okunamazsa ya da 100'den az madde içerirse güncelleme durur ve mevcut site olduğu gibi kalır.
 
+## Öneri formu (Hata bildir / öneri gönder)
+Kelime sayfalarındaki "Hata bildir / öneri gönder" düğmesi ve sonuç bulunamadığında çıkan "Bu kelimeyi sözlüğe önerin" bağlantısı bir Google Form'a gider. Form adresi `ayarlar.json` dosyasındaki `oneri_form_url` alanına yazılır; alan boşsa düğmeler görünmez.
+
+Adres "önceden doldurulmuş bağlantı" olarak yazılırsa, kelime alanına `KELIME` yazılmış olmalıdır; site bunu ilgili kelimeyle değiştirir:
+`https://docs.google.com/forms/d/e/…/viewform?usp=pp_url&entry.123456=KELIME`
+
+## Fiil çekimi
+Fiille biten maddelerde (رفتن، تقدیر کردن، دست از کار کشیدن…) çekim tablosu otomatik oluşturulur. Kökler şu sırayla aranır:
+1. Maddenin kendi başlığı: `کندن / کن` biçiminde yazılmış mastar / şimdiki zaman kökü (tabloya yeni fiil eklerken bu biçimi kullanmanız yeterli)
+2. `fiil_kokleri.json`: "بن مضارع افعال" notundaki liste
+3. `fiil.py` içindeki yaygın düzensiz fiiller tablosu
+4. Düzenli kurallar (‑یدن, ‑اندن)
+
+Kökü bu yollarla bulunamayan fiillere tablo gösterilmez. Arama kutusuna çekimli bir fiil yazıldığında (می‌روم، تقدیر می‌کنم، خواهم رفت) site mastarına yönlendirir.
+`python3 test_fiil.py _site/data/sozluk.json` komutu, sitedeki ve üreticideki çekim kurallarının aynı sonucu verdiğini denetler.
+
 ## Dosyalar
 - `build.py`: tabloyu okur, siteyi `_site/` klasörüne üretir
 - `assets/`: sayfa tasarımı (`style.css`), arama ve gezinme (`app.js`), ana sayfa iskeleti (`app.html`)
+- `fiil.py`, `fiil_kokleri.json`: fiil kökleri ve çekim kuralları
+- `ayarlar.json`: öneri formu adresi
+- `assets/klavye.js`: Farsça sanal klavye
 - `textnorm.py`: Farsça ve Türkçe arama için harf birleştirme (ي/ی, ك/ک, harekeler, yarım boşluk, â/î/û)
 - `evernote-aktarim/`: Evernote yedeklerini tabloya çeviren tek seferlik araç
 
