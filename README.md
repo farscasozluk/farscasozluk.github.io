@@ -2,6 +2,8 @@
 
 Google E-Tablolar'daki sözlük tablosundan her gün otomatik olarak üretilen, herkese açık sözlük sitesi.
 
+**Adres:** https://farscasozluk.github.io/
+
 - **Kaynak:** Google E-Tablolar'daki `Sözlük` sekmesi (yalnızca bu sekme yayınlanır)
 - **Site:** GitHub Pages (ücretsiz), her gün 06:17'de ve bu depoya her değişiklik gönderildiğinde yeniden üretilir
 - **Her kelimenin kendi sayfası var** (`/k/<kelime>/`). Google bu sayfaları tek tek dizine ekler.
@@ -21,7 +23,7 @@ Google E-Tablolar'daki sözlük tablosundan her gün otomatik olarak üretilen, 
 > Not: Yayınlanan *Sözlük* sekmesinin tamamı (Kontrol sütunu dahil) bağlantıyı bilen herkes tarafından okunabilir. Kişisel ya da gizli bir şeyi bu sekmeye yazmayın; yayınlamak istemediğiniz maddeleri **Yayınlanmayanlar** sekmesine taşıyın.
 
 ### 3. GitHub deposunu açın
-1. GitHub'da yeni ve **herkese açık (Public)** bir depo açın, ör. `farsca-sozluk`.
+1. GitHub'da yeni ve **herkese açık (Public)** bir depo açın. Depoya `<kullanıcı-adınız>.github.io` adını verirseniz site doğrudan `https://<kullanıcı-adınız>.github.io/` adresinde açılır; başka bir ad (ör. `farsca-sozluk`) verirseniz adres `https://<kullanıcı-adınız>.github.io/farsca-sozluk/` olur.
 2. Bu klasördeki dosyaların hepsini depoya yükleyin. `.github` klasörü de yüklenmeli.
 3. **Settings → Pages → Build and deployment → Source: GitHub Actions** seçin.
 4. **Settings → Secrets and variables → Actions → Variables → New repository variable** ile iki değişken ekleyin:
@@ -29,7 +31,7 @@ Google E-Tablolar'daki sözlük tablosundan her gün otomatik olarak üretilen, 
 | Ad | Değer |
 |---|---|
 | `SOZLUK_CSV_URL` | 2. adımda kopyaladığınız *Sözlük* bağlantısı |
-| `SITE_URL` | `https://<github-kullanıcı-adınız>.github.io/farsca-sozluk/` |
+| `SITE_URL` | sitenin tam adresi, ör. `https://farscasozluk.github.io/` |
 
 5. **Actions → Sözlüğü güncelle ve yayınla → Run workflow**. Birkaç dakika sonra site `SITE_URL` adresinde açılır.
 
