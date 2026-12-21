@@ -413,8 +413,36 @@ def build(args):
                 f.write(f'<url><loc>{esc(u)}</loc></url>\n')
             f.write('</urlset>\n')
         open(os.path.join(out, 'robots.txt'), 'w').write(f'User-agent: *\nAllow: /\nSitemap: {base}sitemap.xml\n')
-    open(os.path.join(out, '404.html'), 'w').write(page_shell('Sayfa bulunamadı', '', header_html('') + '<main class="wrap"><h1>Bu sayfa bulunamadı</h1><p><a href="index.html">Sözlüğün ana sayfasına dönün</a> ve kelimeyi arama kutusuna yazın.</p></main>', ''))
+    open(os.path.join(out, '404.html'), 'w').write(sayfa_404(base))
     open(os.path.join(out, '.nojekyll'), 'w').write('')
+
+
+# Sitenin eski adresleri: buralardan gelen bağlantılar yeni adrese yönlendirilir
+ESKI_YOLLAR = ['/farsca-sozluk/']
+
+
+def sayfa_404(base):
+    """GitHub Pages her bulunamayan adreste bu sayfayı gösterir; bu yüzden bağlantılar köke göre mutlak verilir.
+    Eski adresten (/farsca-sozluk/...) gelenler yeni adrese, artık olmayan bir madde sayfasına
+    gelenler de o kelimenin aramasına yönlendirilir."""
+    kok = urllib.parse.urlparse(base).path if base else ''
+    yonlendir = ''
+    if kok:
+        yonlendir = (
+            '<script>(function () {\n'
+            f'  var kok = {json.dumps(kok)}, eski = {json.dumps(ESKI_YOLLAR)}, p = location.pathname;\n'
+            '  for (var i = 0; i < eski.length; i++) if (eski[i] !== kok && p.indexOf(eski[i]) === 0) {\n'
+            '    location.replace(kok + p.slice(eski[i].length) + location.search + location.hash); return; }\n'
+            '  var m = p.indexOf(kok) === 0 && p.slice(kok.length).match(/^k\\/([^\\/]+)/);\n'
+            '  if (!m) return;\n'
+            '  var w = ""; try { w = decodeURIComponent(m[1]); } catch (e) { return; }\n'
+            '  w = w.replace(/-[0-9a-f]{5}$/, "").replace(/-[0-9]+$/, "").split(/--+/)[0].replace(/-/g, " ").trim();\n'
+            '  if (w) location.replace(kok + "index.html?q=" + encodeURIComponent(w));\n'
+            '})();</script>')
+    body = (header_html(kok) + '<main class="wrap"><h1>Bu sayfa bulunamadı</h1>'
+            f'<p><a href="{kok}index.html">Sözlüğün ana sayfasına dönün</a> ve kelimeyi arama kutusuna yazın.</p></main>'
+            + (f'<script src="{kok}assets/klavye.js"></script>' if kok else ''))
+    return page_shell('Sayfa bulunamadı', '', body, kok, extra_head=yonlendir + '<meta name="robots" content="noindex">')
 
 
 def trunc(s, n):
