@@ -64,6 +64,7 @@ Kökü bu yollarla bulunamayan fiillere tablo gösterilmez. Arama kutusuna çeki
 - `fiil.py`, `fiil_kokleri.json`: fiil kökleri ve çekim kuralları
 - `ayarlar.json`: öneri formu adresi
 - `assets/klavye.js`: Farsça sanal klavye
+- `apps-script/oneriler.gs`: Google E-Tablolar'a eklenen "Öneriler" menüsü (onaylanan form önerilerini Sözlük sekmesine aktarır)
 - `textnorm.py`: Farsça ve Türkçe arama için harf birleştirme (ي/ی, ك/ک, harekeler, yarım boşluk, â/î/û)
 - `evernote-aktarim/`: Evernote yedeklerini tabloya çeviren tek seferlik araç
 
