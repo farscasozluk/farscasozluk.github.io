@@ -73,3 +73,7 @@ Kökü bu yollarla bulunamayan fiillere ve "… و …" ile iki ayrı fiil içer
 - `evernote-aktarim/`: Evernote yedeklerini tabloya çeviren tek seferlik araç
 
 Bilgisayarınızda denemek için: `python3 build.py --xlsx Farsca_Sozluk.xlsx --out _site`, ardından `_site` klasöründe `python3 -m http.server` çalıştırıp tarayıcıda `http://localhost:8000` adresini açın.
+
+## Örnek cümle önerileri
+`ornek-cumleler/` klasöründeki araçlar, haber kitaplıklarınızdaki cümlelerden örneği olmayan maddelere birer örnek önerir (yalnızca notlardaki metin kullanılır, çeviri yapılmaz).
+Öneriler tabloya "Önerilen örnekler" sekmesi olarak içe aktarılır; tablodaki **Öneriler** menüsünden onay kutuları hazırlanır, onaylananlar Sözlük'e aktarılır ve gerekirse geri alınır. Ayrıntılar: `ornek-cumleler/OKU.md`.
