@@ -31,6 +31,13 @@
  *     Çok sayıda satır onaylıysa komut birkaç dakikada bir durup kalanlar için yeniden çalıştırmanızı ister.
  *  5. "Öneriler → Aktarılan anlam düzeltmelerini geri al": aktarılanları eski hâline döndürür.
  *     Sonradan elle değiştirdiğiniz maddelere dokunmaz.
+ *
+ * Tür değişiklikleri (ör. "Kalıp ifade" → "Kelime"):
+ *  1. Tur_duzeltmeleri.xlsx dosyasını Dosya → İçe aktar → Yükle → "Yeni sayfa ekle" ile ekleyin.
+ *  2. "Öneriler → Tür sekmesini hazırla" (bir kez), uygun satırları işaretleyin.
+ *  3. "Öneriler → Onaylı tür değişikliklerini Sözlük'e aktar": maddeyi başlık ve "Mevcut tür" ile bulup
+ *     yalnız Tür hücresini değiştirir. Tür bu arada değiştiyse dokunmaz.
+ *  4. "Öneriler → Aktarılan tür değişikliklerini geri al": eski türü geri yazar.
  */
 var YANIT_SEKMESI = 'Form Yanıtları 1';
 var SOZLUK_SEKMESI = 'Sözlük';
@@ -50,6 +57,10 @@ function onOpen() {
     .addItem('Anlam sekmesini hazırla', 'anlamSekmesiniHazirla')
     .addItem('Onaylı anlam düzeltmelerini Sözlük\'e aktar', 'anlamlariAktar')
     .addItem('Aktarılan anlam düzeltmelerini geri al', 'anlamlariGeriAl')
+    .addSeparator()
+    .addItem('Tür sekmesini hazırla', 'turSekmesiniHazirla')
+    .addItem('Onaylı tür değişikliklerini Sözlük\'e aktar', 'turleriAktar')
+    .addItem('Aktarılan tür değişikliklerini geri al', 'turleriGeriAl')
     .addToUi();
 }
 
@@ -324,10 +335,15 @@ function metinYaz_(v) {
 }
 
 function sozlukAnlamlari_() {
+  return sozlukOku_(['Farsça', 'Okunuş', 'Türkçe anlamlar', 'Not']);
+}
+
+/* Sözlük'ün istenen sütunları + Farsça başlık anahtarına göre satır listesi */
+function sozlukOku_(sutunlar) {
   var sz = SpreadsheetApp.getActive().getSheetByName(SOZLUK_SEKMESI);
   if (!sz) throw new Error('"' + SOZLUK_SEKMESI + '" sekmesi bulunamadı.');
   var head = basliklar_(sz), c = {}, v = {};
-  ['Farsça', 'Okunuş', 'Türkçe anlamlar', 'Not'].forEach(function (h) {
+  sutunlar.forEach(function (h) {
     c[h] = head.indexOf(h);
     if (c[h] < 0) throw new Error('Sözlük sekmesinde "' + h + '" sütunu bulunamadı. Sütun başlıklarını değiştirmeyin.');
   });
@@ -498,4 +514,147 @@ function anlamlariGeriAl() {
     (kalan ? ' ' + kalan + ' tanesi sonradan değiştirildiği için yerinde bırakıldı (Durum sütununa bakın).' : '');
   if (yarim) msg += '\n\nSüre sınırına gelmeden durdum. Kalanlar için komutu bir kez daha çalıştırın.';
   ui.alert('Anlam düzeltmeleri', msg, ui.ButtonSet.OK);
+}
+
+
+
+/* ---------- Tür değişiklikleri ---------- */
+var TUR_SEKMESI = 'Tür düzeltmeleri';
+var TUR_SUTUN = ['Farsça', 'Mevcut tür', 'Önerilen tür', 'Sözlük satırı', 'Onay', 'Durum'];
+
+function turSekmesi_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(TUR_SEKMESI);
+  if (!sh) throw new Error('"' + TUR_SEKMESI + '" sekmesi bulunamadı. Tur_duzeltmeleri.xlsx dosyasını ' +
+    'Dosya → İçe aktar → Yükle → "Yeni sayfa ekle" seçeneğiyle ekleyin.');
+  return sh;
+}
+
+function turSutunlari_(sh) {
+  var head = basliklar_(sh), c = {};
+  TUR_SUTUN.forEach(function (h) {
+    c[h] = head.indexOf(h);
+    if (c[h] < 0) throw new Error('"' + TUR_SEKMESI + '" sekmesinde "' + h + '" sütunu yok. Sütun başlıklarını değiştirmeyin.');
+  });
+  c.n = head.length;
+  return c;
+}
+
+/* Satır j bu başlığı ve bu türü mü taşıyor? */
+function turUyar_(s, j, fa, tur) {
+  return j >= 0 && j < s.v['Farsça'].length && !s.kullanilan[j] &&
+    faKey_(s.v['Farsça'][j][0]) === faKey_(fa) && String(s.v['Tür'][j][0] == null ? '' : s.v['Tür'][j][0]).trim() === tur;
+}
+
+function turBul_(s, fa, tur, ipucu, tekOlmali) {
+  if (turUyar_(s, ipucu, fa, tur)) return ipucu;
+  var aday = (s.satir[faKey_(fa)] || []).filter(function (j) { return turUyar_(s, j, fa, tur); });
+  if (!aday.length || (tekOlmali && aday.length > 1)) return -1;
+  return aday[0];
+}
+
+function turSatiri_(row, c) {
+  var al = function (h) { return String(row[c[h]] == null ? '' : row[c[h]]).trim(); };
+  return { fa: al('Farsça'), eski: al('Mevcut tür'), yeni: al('Önerilen tür'), ipucu: Number(row[c['Sözlük satırı']]) - 2 };
+}
+
+function turSekmesiniHazirla() {
+  var sh = turSekmesi_(), c = turSutunlari_(sh);
+  var son = Math.max(2, sh.getLastRow());
+  var kutu = true;
+  try { sh.getRange(2, c['Onay'] + 1, son - 1, 1).insertCheckboxes(); } catch (err) { kutu = false; }
+  try { sh.getRange(2, c['Farsça'] + 1, son - 1, 1).setHorizontalAlignment('right'); } catch (err) {}
+  sh.setFrozenRows(1);
+  SpreadsheetApp.getActive().toast(kutu
+    ? 'Hazır. Uygun bulduğunuz satırların Onay kutusunu işaretleyin.'
+    : 'Hazır. Onaylamak için Onay sütununa evet yazın.', 'Tür değişiklikleri', 8);
+}
+
+function turleriAktar() {
+  var ui = SpreadsheetApp.getUi(), bas = Date.now();
+  var sh = turSekmesi_(), c = turSutunlari_(sh);
+  var m = sh.getLastRow();
+  if (m < 2) { ui.alert('Tür değişiklikleri', 'Sekmede öneri yok.', ui.ButtonSet.OK); return; }
+  var vals = sh.getRange(2, 1, m - 1, c.n).getValues();
+  var s = sozlukOku_(['Farsça', 'Tür']);
+  var durum = vals.map(function (r) { return [String(r[c['Durum']] == null ? '' : r[c['Durum']])]; });
+  var say = { yazilan: 0, zaten: 0, degismis: 0, yok: 0, bos: 0 }, yarim = false;
+  var kaydet = function () { sh.getRange(2, c['Durum'] + 1, durum.length, 1).setValues(durum); };
+
+  for (var i = 0; i < vals.length; i++) {
+    var d = durum[i][0];
+    if (!onayli_(vals[i][c['Onay']]) || d.indexOf('Aktarıldı') === 0) continue;
+    if (Date.now() - bas > ANLAM_SURE) { yarim = true; break; }
+    var x = turSatiri_(vals[i], c);
+    if (!x.yeni || x.yeni === x.eski) { durum[i] = ['Eksik: önerilen tür boş ya da aynı']; say.bos++; continue; }
+    var j = turBul_(s, x.fa, x.eski, x.ipucu, false);
+    if (j < 0) {
+      if (turUyar_(s, x.ipucu, x.fa, x.yeni)) {
+        s.kullanilan[x.ipucu] = true;
+        durum[i] = ['Aktarıldı (zaten uygulanmıştı) → Sözlük satır ' + (x.ipucu + 2)];
+        say.zaten++;
+      } else if (s.satir[faKey_(x.fa)]) {
+        durum[i] = ['Atlandı: Sözlük\'teki tür bu arada değişmiş; elle bakın'];
+        say.degismis++;
+      } else {
+        durum[i] = ['Bulunamadı: bu başlık Sözlük\'te yok (değiştirilmiş ya da silinmiş olabilir)'];
+        say.yok++;
+      }
+      continue;
+    }
+    s.kullanilan[j] = true;
+    sozlukHucre_(s, 'Tür', j, x.yeni);
+    durum[i] = ['Aktarıldı → Sözlük satır ' + (j + 2)];
+    say.yazilan++;
+    if (say.yazilan % 100 === 0) { kaydet(); SpreadsheetApp.flush(); }
+  }
+  kaydet();
+  SpreadsheetApp.flush();
+
+  var msg = say.yazilan + ' maddenin türü değiştirildi.';
+  if (say.zaten) msg += ' ' + say.zaten + ' tanesi önceki çalıştırmada zaten değiştirilmişti.';
+  if (say.degismis) msg += ' ' + say.degismis + ' tanesi atlandı: Sözlük\'teki tür bu arada değişmiş (Durum sütununa bakın).';
+  if (say.yok) msg += ' ' + say.yok + ' başlık Sözlük\'te bulunamadı.';
+  if (say.bos) msg += ' ' + say.bos + ' satırda önerilen tür yok.';
+  if (!say.yazilan && !say.zaten && !say.degismis && !say.yok && !say.bos && !yarim)
+    msg = 'Aktarılacak onaylı satır yok. Onay kutusunu işaretlediğinizden emin olun.';
+  if (yarim) msg += '\n\nSüre sınırına gelmeden durdum. Kalanlar için komutu bir kez daha çalıştırın.';
+  if (say.yazilan) msg += '\n\nDeğişiklikler site bir sonraki güncellemede (her sabah) yayına girer.';
+  ui.alert('Tür değişiklikleri', msg, ui.ButtonSet.OK);
+}
+
+function turleriGeriAl() {
+  var ui = SpreadsheetApp.getUi();
+  var ok = ui.alert('Tür değişiklikleri',
+    'Bu sekmeden yapılan tür değişiklikleri eski hâline döndürülecek. Sonradan elle değiştirdiğiniz maddelere ' +
+    'dokunulmaz. Devam edilsin mi?', ui.ButtonSet.YES_NO);
+  if (ok !== ui.Button.YES) return;
+  var bas = Date.now();
+  var sh = turSekmesi_(), c = turSutunlari_(sh);
+  var m = sh.getLastRow();
+  if (m < 2) return;
+  var vals = sh.getRange(2, 1, m - 1, c.n).getValues();
+  var s = sozlukOku_(['Farsça', 'Tür']);
+  var durum = vals.map(function (r) { return [String(r[c['Durum']] == null ? '' : r[c['Durum']])]; });
+  var geri = 0, kalan = 0, yarim = false;
+  var kaydet = function () { sh.getRange(2, c['Durum'] + 1, durum.length, 1).setValues(durum); };
+  for (var i = 0; i < vals.length; i++) {
+    var d = durum[i][0];
+    if (d.indexOf('Aktarıldı') !== 0 || d.indexOf('geri alınmadı') >= 0) continue;
+    if (Date.now() - bas > ANLAM_SURE) { yarim = true; break; }
+    var x = turSatiri_(vals[i], c);
+    var kayit = d.match(/Sözlük satır (\d+)/);
+    var j = turBul_(s, x.fa, x.yeni, kayit ? Number(kayit[1]) - 2 : -1, true);
+    if (j < 0) { durum[i] = [d + ' · geri alınmadı: madde sonradan değişmiş']; kalan++; continue; }
+    s.kullanilan[j] = true;
+    sozlukHucre_(s, 'Tür', j, x.eski);
+    durum[i] = ['Geri alındı'];
+    geri++;
+    if (geri % 100 === 0) { kaydet(); SpreadsheetApp.flush(); }
+  }
+  kaydet();
+  SpreadsheetApp.flush();
+  var msg = geri + ' tür değişikliği geri alındı.' +
+    (kalan ? ' ' + kalan + ' tanesi sonradan değiştirildiği için yerinde bırakıldı (Durum sütununa bakın).' : '');
+  if (yarim) msg += '\n\nSüre sınırına gelmeden durdum. Kalanlar için komutu bir kez daha çalıştırın.';
+  ui.alert('Tür değişiklikleri', msg, ui.ButtonSet.OK);
 }
