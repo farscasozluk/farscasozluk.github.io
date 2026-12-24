@@ -333,7 +333,8 @@ def build(args):
     settings = read_settings()
     form_url = (settings.get('oneri_form_url') or '').strip()
     built = datetime.date.today().isoformat()
-    print(f'{len(ents)} satır → {len(groups)} madde, {sum(1 for g in groups if g.get("v"))} maddede fiil çekimi')
+    print(f'{len(ents)} satır → {len(groups)} madde, {sum(1 for g in groups if g.get("v"))} maddede fiil çekimi, '
+          f'{sum(1 for g in groups if g.get("x"))} maddede örnek cümle')
     for inf, p, lst in celiski:
         print(f'  not: {inf} başlıkta kök "{p}", fiil kökleri listesinde {"/".join(lst)}')
     # fiil gibi biten ama çekim tablosu çıkmayan maddeler (yazım hatası ya da kökü bilinmeyen fiil olabilir)
