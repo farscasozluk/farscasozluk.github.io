@@ -41,6 +41,8 @@
  *
  * Kalıp düzeltmeleri (cümle hâlindeki başlığı genel kalıba çevirme):
  *  Kalip_duzeltmeleri.xlsx → "Yeni sayfa ekle"; menüdeki "Kalıp …" komutları anlam düzeltmeleri gibi çalışır.
+ * Cümle düzeltmeleri (cümle hâlindeki başlığı fiile çevirme, cümleyi örneğe taşıma, türü "Kelime" yapma):
+ *  Cumle_duzeltmeleri.xlsx → "Yeni sayfa ekle"; menüdeki "Cümle …" komutları da aynı şekilde çalışır.
  *  Ek olarak "Örneğe taşınacak" sütunundaki cümle Sözlük'teki "Örnek cümleler" hücresinin sonuna eklenir.
  */
 var YANIT_SEKMESI = 'Form Yanıtları 1';
@@ -69,6 +71,10 @@ function onOpen() {
     .addItem('Kalıp sekmesini hazırla', 'kalipSekmesiniHazirla')
     .addItem('Onaylı kalıp düzeltmelerini Sözlük\'e aktar', 'kaliplariAktar')
     .addItem('Aktarılan kalıp düzeltmelerini geri al', 'kaliplariGeriAl')
+    .addSeparator()
+    .addItem('Cümle sekmesini hazırla', 'cumleSekmesiniHazirla')
+    .addItem('Onaylı cümle düzeltmelerini Sözlük\'e aktar', 'cumleleriAktar')
+    .addItem('Aktarılan cümle düzeltmelerini geri al', 'cumleleriGeriAl')
     .addToUi();
 }
 
@@ -313,7 +319,9 @@ var ANLAM_SUTUN = ['Farsça (mevcut)', 'Farsça önerisi', 'Mevcut anlam', 'Öne
   'Okunuş önerisi', 'Sözlük satırı', 'Onay', 'Durum'];
 var ANLAM_SURE = 270000;   // ms. Apps Script bir komutu 6 dakikada keser; ondan önce durup kaydederiz.
 var KALIP_SEKMESI = 'Kalıp düzeltmeleri';   // aynı yapıda; ek olarak "Örneğe taşınacak" sütunu var
-var ANLAM_DOSYA = { 'Anlam düzeltmeleri': 'Anlam_duzeltmeleri.xlsx', 'Kalıp düzeltmeleri': 'Kalip_duzeltmeleri.xlsx' };
+var CUMLE_SEKMESI = 'Cümle düzeltmeleri';   // ek olarak "Örneğe taşınacak", "Mevcut tür", "Önerilen tür" sütunları var
+var ANLAM_DOSYA = { 'Anlam düzeltmeleri': 'Anlam_duzeltmeleri.xlsx', 'Kalıp düzeltmeleri': 'Kalip_duzeltmeleri.xlsx',
+  'Cümle düzeltmeleri': 'Cumle_duzeltmeleri.xlsx' };
 
 function anlamSekmesi_(ad) {
   ad = ad || ANLAM_SEKMESI;
@@ -329,7 +337,9 @@ function anlamSutunlari_(sh) {
     c[h] = head.indexOf(h);
     if (c[h] < 0) throw new Error('"' + sh.getName() + '" sekmesinde "' + h + '" sütunu yok. Sütun başlıklarını değiştirmeyin.');
   });
-  c['Örneğe taşınacak'] = head.indexOf('Örneğe taşınacak');   // isteğe bağlı
+  ['Okunuş', 'Örneğe taşınacak', 'Mevcut tür', 'Önerilen tür'].forEach(function (h) { c[h] = head.indexOf(h); });   // isteğe bağlı
+  if ((c['Mevcut tür'] < 0) !== (c['Önerilen tür'] < 0))
+    throw new Error('"' + sh.getName() + '" sekmesinde "Mevcut tür" ve "Önerilen tür" sütunları birlikte olmalı.');
   c.n = head.length;
   return c;
 }
@@ -347,7 +357,7 @@ function metinYaz_(v) {
 }
 
 function sozlukAnlamlari_() {
-  return sozlukOku_(['Farsça', 'Okunuş', 'Türkçe anlamlar', 'Not', 'Örnek cümleler']);
+  return sozlukOku_(['Farsça', 'Okunuş', 'Türkçe anlamlar', 'Not', 'Örnek cümleler', 'Tür']);
 }
 
 /* Sözlük'ün istenen sütunları + Farsça başlık anahtarına göre satır listesi */
@@ -398,7 +408,10 @@ function anlamSatiri_(row, c) {
     anYeni: duz_(row[c['Önerilen anlam']]),
     not: duz_(row[c['Not\'a taşınacak']]),
     ok: String(row[c['Okunuş önerisi']] == null ? '' : row[c['Okunuş önerisi']]).trim(),
+    okEski: c['Okunuş'] >= 0 ? String(row[c['Okunuş']] == null ? '' : row[c['Okunuş']]).trim() : '',
     ornek: c['Örneğe taşınacak'] >= 0 ? duz_(row[c['Örneğe taşınacak']]) : '',
+    turEski: c['Mevcut tür'] >= 0 ? String(row[c['Mevcut tür']] == null ? '' : row[c['Mevcut tür']]).trim() : '',
+    turYeni: c['Önerilen tür'] >= 0 ? String(row[c['Önerilen tür']] == null ? '' : row[c['Önerilen tür']]).trim() : '',
     ipucu: Number(row[c['Sözlük satırı']]) - 2
   };
 }
@@ -406,7 +419,7 @@ function anlamSatiri_(row, c) {
 /* Çok satırlı hücreye bir satır ekler / sondan çıkarır (Not, Örnek cümleler) */
 function satirEkle_(s, h, j, metin) {
   var eski = String(s.v[h][j][0] == null ? '' : s.v[h][j][0]).replace(/\s+$/, '');
-  if (duz_(eski).split('\n').indexOf(metin) < 0) sozlukHucre_(s, h, j, eski ? eski + '\n' + metin : metin);
+  if (('\n' + duz_(eski) + '\n').indexOf('\n' + metin + '\n') < 0) sozlukHucre_(s, h, j, eski ? eski + '\n' + metin : metin);
 }
 function satirCikar_(s, h, j, metin) {
   var n = String(s.v[h][j][0] == null ? '' : s.v[h][j][0]).replace(/\s+$/, '');
@@ -420,6 +433,9 @@ function anlamlariGeriAl() { anlamGeriAl_(ANLAM_SEKMESI); }
 function kalipSekmesiniHazirla() { anlamHazirla_(KALIP_SEKMESI); }
 function kaliplariAktar() { anlamAktar_(KALIP_SEKMESI); }
 function kaliplariGeriAl() { anlamGeriAl_(KALIP_SEKMESI); }
+function cumleSekmesiniHazirla() { anlamHazirla_(CUMLE_SEKMESI); }
+function cumleleriAktar() { anlamAktar_(CUMLE_SEKMESI); }
+function cumleleriGeriAl() { anlamGeriAl_(CUMLE_SEKMESI); }
 
 function anlamHazirla_(ad) {
   var sh = anlamSekmesi_(ad), c = anlamSutunlari_(sh);
@@ -451,7 +467,7 @@ function anlamAktar_(ad) {
     if (!onayli_(row[c['Onay']]) || d.indexOf('Aktarıldı') === 0) continue;
     if (Date.now() - bas > ANLAM_SURE) { yarim = true; break; }
     var x = anlamSatiri_(row, c);
-    if (!x.faYeni && !x.anYeni && !x.not && !x.ok && !x.ornek) { durum[i] = ['Eksik: önerilen bir değişiklik yok']; say.bos++; continue; }
+    if (!x.faYeni && !x.anYeni && !x.not && !x.ok && !x.ornek && !x.turYeni) { durum[i] = ['Eksik: önerilen bir değişiklik yok']; say.bos++; continue; }
 
     var j = anlamBul_(s, x.faEski, x.anEski, x.ipucu, false);
     if (j < 0) {
@@ -478,9 +494,14 @@ function anlamAktar_(ad) {
       if (eskiNot.indexOf(x.not) < 0) sozlukHucre_(s, 'Not', j, eskiNot ? eskiNot + '\n' + x.not : x.not);
     }
     if (x.ornek) satirEkle_(s, 'Örnek cümleler', j, x.ornek);
+    if (x.turYeni && x.turYeni !== String(s.v['Tür'][j][0] == null ? '' : s.v['Tür'][j][0]).trim())
+      sozlukHucre_(s, 'Tür', j, x.turYeni);
     if (x.ok) {
-      if (String(s.v['Okunuş'][j][0] == null ? '' : s.v['Okunuş'][j][0]).trim() === '') sozlukHucre_(s, 'Okunuş', j, x.ok);
-      else ek = ' (Okunuş dolu olduğu için yazılmadı)';
+      var okSimdi = String(s.v['Okunuş'][j][0] == null ? '' : s.v['Okunuş'][j][0]).trim();
+      if (okSimdi === '') sozlukHucre_(s, 'Okunuş', j, x.ok);
+      // Başlık değişiyorsa ve Okunuş dışa aktarıldığından beri aynıysa eski başlığın okunuşu yenisiyle değiştirilir
+      else if (x.faYeni && x.okEski && okSimdi === x.okEski && okSimdi !== x.ok) { sozlukHucre_(s, 'Okunuş', j, x.ok); ek = ' (Okunuş yenilendi)'; }
+      else if (okSimdi !== x.ok) ek = ' (Okunuş dolu olduğu için yazılmadı)';
     }
     durum[i] = ['Aktarıldı → Sözlük satır ' + (j + 2) + ek];
     say.yazilan++;
@@ -535,8 +556,11 @@ function anlamGeriAl_(ad) {
       if (n === x.not) sozlukHucre_(s, 'Not', j, '');
       else if (n.slice(-(x.not.length + 1)) === '\n' + x.not) sozlukHucre_(s, 'Not', j, n.slice(0, -(x.not.length + 1)));
     }
-    if (x.ok && d.indexOf('Okunuş dolu') < 0 && String(s.v['Okunuş'][j][0]).trim() === x.ok) sozlukHucre_(s, 'Okunuş', j, '');
+    if (x.ok && d.indexOf('Okunuş dolu') < 0 && String(s.v['Okunuş'][j][0]).trim() === x.ok)
+      sozlukHucre_(s, 'Okunuş', j, d.indexOf('Okunuş yenilendi') >= 0 ? x.okEski : '');
     if (x.ornek) satirCikar_(s, 'Örnek cümleler', j, x.ornek);
+    if (x.turYeni && x.turEski && String(s.v['Tür'][j][0] == null ? '' : s.v['Tür'][j][0]).trim() === x.turYeni)
+      sozlukHucre_(s, 'Tür', j, x.turEski);
     durum[i] = ['Geri alındı'];
     geri++;
     if (geri % 100 === 0) { kaydet(); SpreadsheetApp.flush(); }
