@@ -21,6 +21,16 @@
  *     maddenin zaten örneği varsa dokunmaz.
  *  5. "Öneriler → Aktarılan örnek cümleleri geri al": bu yolla yazılmış örnekleri siler.
  *     Sonradan elle değiştirdiğiniz örneklere dokunmaz.
+ *
+ * Anlam düzeltmeleri (Türkçe anlamların gözden geçirilmesi):
+ *  1. Anlam_duzeltmeleri.xlsx dosyasını Dosya → İçe aktar → Yükle → "Yeni sayfa ekle" ile ekleyin.
+ *  2. "Öneriler → Anlam sekmesini hazırla" (bir kez): Onay sütununa onay kutuları koyar.
+ *  3. Uygun bulduğunuz satırların Onay kutusunu işaretleyin. "Önerilen anlam" hücresini isterseniz düzeltin.
+ *  4. "Öneriler → Onaylı anlam düzeltmelerini Sözlük'e aktar": maddeyi başlık ve "Mevcut anlam" ile bulur;
+ *     Sözlük'teki anlam ya da başlık bu arada değişmişse o satıra dokunmaz.
+ *     Çok sayıda satır onaylıysa komut birkaç dakikada bir durup kalanlar için yeniden çalıştırmanızı ister.
+ *  5. "Öneriler → Aktarılan anlam düzeltmelerini geri al": aktarılanları eski hâline döndürür.
+ *     Sonradan elle değiştirdiğiniz maddelere dokunmaz.
  */
 var YANIT_SEKMESI = 'Form Yanıtları 1';
 var SOZLUK_SEKMESI = 'Sözlük';
@@ -36,6 +46,10 @@ function onOpen() {
     .addItem('Örnek sekmesini hazırla', 'ornekSekmesiniHazirla')
     .addItem('Onaylı örnek cümleleri Sözlük\'e aktar', 'ornekleriAktar')
     .addItem('Aktarılan örnek cümleleri geri al', 'ornekleriGeriAl')
+    .addSeparator()
+    .addItem('Anlam sekmesini hazırla', 'anlamSekmesiniHazirla')
+    .addItem('Onaylı anlam düzeltmelerini Sözlük\'e aktar', 'anlamlariAktar')
+    .addItem('Aktarılan anlam düzeltmelerini geri al', 'anlamlariGeriAl')
     .addToUi();
 }
 
@@ -271,4 +285,217 @@ function ornekleriGeriAl() {
   sh.getRange(2, c['Durum'] + 1, durum.length, 1).setValues(durum);
   ui.alert('Örnek cümleler', silinen + ' örnek cümle Sözlük\'ten silindi.' +
     (kalan ? ' ' + kalan + ' tanesi sonradan değiştirildiği için yerinde bırakıldı.' : ''), ui.ButtonSet.OK);
+}
+
+
+/* ---------- Anlam düzeltmeleri ---------- */
+var ANLAM_SEKMESI = 'Anlam düzeltmeleri';
+var ANLAM_SUTUN = ['Farsça (mevcut)', 'Farsça önerisi', 'Mevcut anlam', 'Önerilen anlam', 'Not\'a taşınacak',
+  'Okunuş önerisi', 'Sözlük satırı', 'Onay', 'Durum'];
+var ANLAM_SURE = 270000;   // ms. Apps Script bir komutu 6 dakikada keser; ondan önce durup kaydederiz.
+
+function anlamSekmesi_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(ANLAM_SEKMESI);
+  if (!sh) throw new Error('"' + ANLAM_SEKMESI + '" sekmesi bulunamadı. Anlam_duzeltmeleri.xlsx dosyasını ' +
+    'Dosya → İçe aktar → Yükle → "Yeni sayfa ekle" seçeneğiyle ekleyin.');
+  return sh;
+}
+
+function anlamSutunlari_(sh) {
+  var head = basliklar_(sh), c = {};
+  ANLAM_SUTUN.forEach(function (h) {
+    c[h] = head.indexOf(h);
+    if (c[h] < 0) throw new Error('"' + ANLAM_SEKMESI + '" sekmesinde "' + h + '" sütunu yok. Sütun başlıklarını değiştirmeyin.');
+  });
+  c.n = head.length;
+  return c;
+}
+
+/* Karşılaştırma için hücre metni: satır sonları birleştirilir, satır başı/sonu boşlukları ve boş satırlar atılır */
+function duz_(v) {
+  return String(v == null ? '' : v).replace(/\r\n?/g, '\n').split('\n')
+    .map(function (s) { return s.trim(); }).filter(function (s) { return s !== ''; }).join('\n');
+}
+
+/* Sheets'in formül, sayı ya da tarih sanabileceği metinleri düz metin olarak yazdırır */
+function metinYaz_(v) {
+  v = String(v);
+  return (/^[=+\-@']/.test(v) || /^[\d\s.,:\/%]+$/.test(v)) ? "'" + v : v;
+}
+
+function sozlukAnlamlari_() {
+  var sz = SpreadsheetApp.getActive().getSheetByName(SOZLUK_SEKMESI);
+  if (!sz) throw new Error('"' + SOZLUK_SEKMESI + '" sekmesi bulunamadı.');
+  var head = basliklar_(sz), c = {}, v = {};
+  ['Farsça', 'Okunuş', 'Türkçe anlamlar', 'Not'].forEach(function (h) {
+    c[h] = head.indexOf(h);
+    if (c[h] < 0) throw new Error('Sözlük sekmesinde "' + h + '" sütunu bulunamadı. Sütun başlıklarını değiştirmeyin.');
+  });
+  var n = Math.max(2, sz.getLastRow());
+  Object.keys(c).forEach(function (h) { v[h] = sz.getRange(2, c[h] + 1, n - 1, 1).getValues(); });
+  var satir = {};
+  for (var i = 0; i < n - 1; i++) {
+    var k = faKey_(v['Farsça'][i][0]);
+    if (k) (satir[k] = satir[k] || []).push(i);
+  }
+  return { sheet: sz, c: c, v: v, satir: satir, kullanilan: {} };
+}
+
+/* Yalnız değişen hücreyi yazar (j: 0 tabanlı veri satırı) */
+function sozlukHucre_(s, h, j, deger) {
+  s.v[h][j][0] = deger;
+  s.sheet.getRange(j + 2, s.c[h] + 1).setValue(metinYaz_(deger));
+}
+
+/* Satır j bu başlığı ve anlamı mı taşıyor? */
+function anlamUyar_(s, j, fa, anlam) {
+  return j >= 0 && j < s.v['Farsça'].length && !s.kullanilan[j] &&
+    faKey_(s.v['Farsça'][j][0]) === faKey_(fa) && duz_(s.v['Türkçe anlamlar'][j][0]) === duz_(anlam);
+}
+
+/* Başlığı ve anlamı tutan Sözlük satırı; ipucu satır önce denenir. Bulunamazsa -1. */
+function anlamBul_(s, fa, anlam, ipucu, tekOlmali) {
+  if (anlamUyar_(s, ipucu, fa, anlam)) return ipucu;
+  var aday = (s.satir[faKey_(fa)] || []).filter(function (j) { return anlamUyar_(s, j, fa, anlam); });
+  if (!aday.length || (tekOlmali && aday.length > 1)) return -1;
+  return aday[0];
+}
+
+function anlamSatiri_(row, c) {
+  return {
+    faEski: String(row[c['Farsça (mevcut)']] == null ? '' : row[c['Farsça (mevcut)']]).trim(),
+    faYeni: String(row[c['Farsça önerisi']] == null ? '' : row[c['Farsça önerisi']]).trim(),
+    anHam: String(row[c['Mevcut anlam']] == null ? '' : row[c['Mevcut anlam']]).replace(/\r\n?/g, '\n').trim(),
+    anEski: duz_(row[c['Mevcut anlam']]),
+    anYeni: duz_(row[c['Önerilen anlam']]),
+    not: duz_(row[c['Not\'a taşınacak']]),
+    ok: String(row[c['Okunuş önerisi']] == null ? '' : row[c['Okunuş önerisi']]).trim(),
+    ipucu: Number(row[c['Sözlük satırı']]) - 2
+  };
+}
+
+function anlamSekmesiniHazirla() {
+  var sh = anlamSekmesi_(), c = anlamSutunlari_(sh);
+  var son = Math.max(2, sh.getLastRow());
+  var kutu = true;
+  try { sh.getRange(2, c['Onay'] + 1, son - 1, 1).insertCheckboxes(); } catch (err) { kutu = false; }
+  ['Farsça (mevcut)', 'Farsça önerisi'].forEach(function (h) {
+    try { sh.getRange(2, c[h] + 1, son - 1, 1).setHorizontalAlignment('right'); } catch (err) {}
+  });
+  sh.setFrozenRows(1);
+  SpreadsheetApp.getActive().toast(kutu
+    ? 'Hazır. Uygun bulduğunuz düzeltmelerin Onay kutusunu işaretleyin.'
+    : 'Hazır. Onaylamak için Onay sütununa evet yazın.', 'Anlam düzeltmeleri', 8);
+}
+
+function anlamlariAktar() {
+  var ui = SpreadsheetApp.getUi(), bas = Date.now();
+  var sh = anlamSekmesi_(), c = anlamSutunlari_(sh);
+  var m = sh.getLastRow();
+  if (m < 2) { ui.alert('Anlam düzeltmeleri', 'Sekmede öneri yok.', ui.ButtonSet.OK); return; }
+  var vals = sh.getRange(2, 1, m - 1, c.n).getValues();
+  var s = sozlukAnlamlari_();
+  var durum = vals.map(function (r) { return [String(r[c['Durum']] == null ? '' : r[c['Durum']])]; });
+  var say = { yazilan: 0, zaten: 0, degismis: 0, yok: 0, bos: 0 }, yarim = false;
+  var kaydet = function () { sh.getRange(2, c['Durum'] + 1, durum.length, 1).setValues(durum); };
+
+  for (var i = 0; i < vals.length; i++) {
+    var row = vals[i], d = durum[i][0];
+    if (!onayli_(row[c['Onay']]) || d.indexOf('Aktarıldı') === 0) continue;
+    if (Date.now() - bas > ANLAM_SURE) { yarim = true; break; }
+    var x = anlamSatiri_(row, c);
+    if (!x.faYeni && !x.anYeni && !x.not && !x.ok) { durum[i] = ['Eksik: önerilen bir değişiklik yok']; say.bos++; continue; }
+
+    var j = anlamBul_(s, x.faEski, x.anEski, x.ipucu, false);
+    if (j < 0) {
+      // Önceki bir çalıştırma yarıda kesildiyse düzeltme zaten yazılmış olabilir: yalnız aynı satırda kabul edilir.
+      if ((x.faYeni || x.anYeni) && anlamUyar_(s, x.ipucu, x.faYeni || x.faEski, x.anYeni || x.anEski)) {
+        s.kullanilan[x.ipucu] = true;
+        durum[i] = ['Aktarıldı (zaten uygulanmıştı) → Sözlük satır ' + (x.ipucu + 2)];
+        say.zaten++;
+      } else if (s.satir[faKey_(x.faEski)]) {
+        durum[i] = ['Atlandı: Sözlük\'teki anlam bu arada değişmiş; elle bakın'];
+        say.degismis++;
+      } else {
+        durum[i] = ['Bulunamadı: bu başlık Sözlük\'te yok (değiştirilmiş ya da silinmiş olabilir)'];
+        say.yok++;
+      }
+      continue;
+    }
+    s.kullanilan[j] = true;
+    var ek = '';
+    if (x.anYeni && x.anYeni !== duz_(s.v['Türkçe anlamlar'][j][0])) sozlukHucre_(s, 'Türkçe anlamlar', j, x.anYeni);
+    if (x.faYeni && x.faYeni !== String(s.v['Farsça'][j][0]).trim()) sozlukHucre_(s, 'Farsça', j, x.faYeni);
+    if (x.not) {
+      var eskiNot = String(s.v['Not'][j][0] == null ? '' : s.v['Not'][j][0]).replace(/\s+$/, '');
+      if (eskiNot.indexOf(x.not) < 0) sozlukHucre_(s, 'Not', j, eskiNot ? eskiNot + '\n' + x.not : x.not);
+    }
+    if (x.ok) {
+      if (String(s.v['Okunuş'][j][0] == null ? '' : s.v['Okunuş'][j][0]).trim() === '') sozlukHucre_(s, 'Okunuş', j, x.ok);
+      else ek = ' (Okunuş dolu olduğu için yazılmadı)';
+    }
+    durum[i] = ['Aktarıldı → Sözlük satır ' + (j + 2) + ek];
+    say.yazilan++;
+    if (say.yazilan % 100 === 0) { kaydet(); SpreadsheetApp.flush(); }
+  }
+  kaydet();
+  SpreadsheetApp.flush();   // mesaj kutusu açılmadan önce her şey tabloya yazılsın
+
+  var msg = say.yazilan + ' düzeltme Sözlük\'e yazıldı.';
+  if (say.zaten) msg += ' ' + say.zaten + ' tanesi önceki çalıştırmada zaten yazılmıştı.';
+  if (say.degismis) msg += ' ' + say.degismis + ' tanesi atlandı: Sözlük\'teki anlam bu arada değişmiş (Durum sütununa bakın).';
+  if (say.yok) msg += ' ' + say.yok + ' başlık Sözlük\'te bulunamadı.';
+  if (say.bos) msg += ' ' + say.bos + ' satırda önerilen değişiklik yok.';
+  if (!say.yazilan && !say.zaten && !say.degismis && !say.yok && !say.bos && !yarim)
+    msg = 'Aktarılacak onaylı düzeltme yok. Onay kutusunu işaretlediğinizden emin olun.';
+  if (yarim) msg += '\n\nSüre sınırına gelmeden durdum. Kalan onaylılar için komutu bir kez daha çalıştırın; ' +
+    'aktarılanlar ikinci kez işlenmez.';
+  if (say.yazilan) msg += '\n\nDeğişiklikler site bir sonraki güncellemede (her sabah) yayına girer.';
+  ui.alert('Anlam düzeltmeleri', msg, ui.ButtonSet.OK);
+}
+
+function anlamlariGeriAl() {
+  var ui = SpreadsheetApp.getUi();
+  var ok = ui.alert('Anlam düzeltmeleri',
+    'Bu sekmeden Sözlük\'e aktarılan düzeltmeler eski hâline döndürülecek. Sonradan elle değiştirdiğiniz maddelere ' +
+    'dokunulmaz. Devam edilsin mi?', ui.ButtonSet.YES_NO);
+  if (ok !== ui.Button.YES) return;
+  var bas = Date.now();
+  var sh = anlamSekmesi_(), c = anlamSutunlari_(sh);
+  var m = sh.getLastRow();
+  if (m < 2) return;
+  var vals = sh.getRange(2, 1, m - 1, c.n).getValues();
+  var s = sozlukAnlamlari_();
+  var durum = vals.map(function (r) { return [String(r[c['Durum']] == null ? '' : r[c['Durum']])]; });
+  var geri = 0, kalan = 0, yarim = false;
+  var kaydet = function () { sh.getRange(2, c['Durum'] + 1, durum.length, 1).setValues(durum); };
+
+  for (var i = 0; i < vals.length; i++) {
+    var d = durum[i][0];
+    if (d.indexOf('Aktarıldı') !== 0 || d.indexOf('geri alınmadı') >= 0) continue;
+    if (Date.now() - bas > ANLAM_SURE) { yarim = true; break; }
+    var x = anlamSatiri_(vals[i], c);
+    var faSimdi = x.faYeni || x.faEski, anSimdi = x.anYeni || x.anEski;
+    var kayit = d.match(/Sözlük satır (\d+)/);
+    var j = anlamBul_(s, faSimdi, anSimdi, kayit ? Number(kayit[1]) - 2 : -1, true);
+    if (j < 0) { durum[i] = [d + ' · geri alınmadı: madde sonradan değişmiş']; kalan++; continue; }
+    s.kullanilan[j] = true;
+    if (x.anYeni && x.anYeni !== x.anEski) sozlukHucre_(s, 'Türkçe anlamlar', j, x.anHam);
+    if (x.faYeni && x.faYeni !== x.faEski) sozlukHucre_(s, 'Farsça', j, x.faEski);
+    if (x.not) {
+      var n = String(s.v['Not'][j][0] == null ? '' : s.v['Not'][j][0]).replace(/\s+$/, '');
+      if (n === x.not) sozlukHucre_(s, 'Not', j, '');
+      else if (n.slice(-(x.not.length + 1)) === '\n' + x.not) sozlukHucre_(s, 'Not', j, n.slice(0, -(x.not.length + 1)));
+    }
+    if (x.ok && d.indexOf('Okunuş dolu') < 0 && String(s.v['Okunuş'][j][0]).trim() === x.ok) sozlukHucre_(s, 'Okunuş', j, '');
+    durum[i] = ['Geri alındı'];
+    geri++;
+    if (geri % 100 === 0) { kaydet(); SpreadsheetApp.flush(); }
+  }
+  kaydet();
+  SpreadsheetApp.flush();
+  var msg = geri + ' düzeltme geri alındı.' +
+    (kalan ? ' ' + kalan + ' tanesi sonradan değiştirildiği için yerinde bırakıldı (Durum sütununa bakın).' : '');
+  if (yarim) msg += '\n\nSüre sınırına gelmeden durdum. Kalanlar için komutu bir kez daha çalıştırın.';
+  ui.alert('Anlam düzeltmeleri', msg, ui.ButtonSet.OK);
 }
